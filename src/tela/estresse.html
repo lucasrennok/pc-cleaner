@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+	<head>
+		<meta charset="utf-8" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'" />
+		<title>Teste da placa de vídeo</title>
+		<style>
+			body {
+				margin: 0;
+				background: #14222b;
+				color: #e4edf1;
+				font:
+					15px 'Segoe UI',
+					sans-serif;
+			}
+			canvas {
+				display: block;
+				width: 100vw;
+				height: 100vh;
+			}
+			p {
+				position: fixed;
+				left: 16px;
+				bottom: 12px;
+				margin: 0;
+			}
+		</style>
+	</head>
+	<body>
+		<canvas width="1920" height="1080"></canvas>
+		<p>Deixe esta janela visível. Ela fecha sozinha, ou feche para aliviar a placa.</p>
+		<script src="estresse.js"></script>
+	</body>
+</html>
