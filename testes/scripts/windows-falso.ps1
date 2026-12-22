@@ -2,7 +2,7 @@
 # As funcoes daqui tem o mesmo nome dos comandos do PowerShell e guardam tudo em $global:W, que sai em -Estado.
 param([string]$Script, [string]$Entrada, [string]$Saida, [string]$Estado, [string]$Inicial)
 $global:W = if ($Inicial) { [IO.File]::ReadAllText($Inicial) | ConvertFrom-Json -AsHashtable } else { @{} }
-foreach ($k in 'registro', 'servicos', 'regras', 'clevo', 'cim') { if (-not $W.ContainsKey($k)) { $W[$k] = @{} } }
+foreach ($k in 'registro', 'servicos', 'regras', 'clevo', 'cim', 'marca') { if (-not $W.ContainsKey($k)) { $W[$k] = @{} } }
 $W.feitos = @()
 $env:SystemRoot = Join-Path ([IO.Path]::GetDirectoryName($Inicial)) 'Windows'
 function global:Anotar($t) { $global:W.feitos += $t }
@@ -45,7 +45,15 @@ function global:Set-NetFirewallProfile { param([switch]$All, $Name, $Enabled, $A
 
 # ---------- Consultas ----------
 function global:Get-CimInstance { param($ClassName, $Namespace, $Filter, $ErrorAction) foreach ($x in @($global:W.cim[$ClassName])) { if ($x) { [pscustomobject]$x } } }
+function global:Get-Process { foreach ($x in @($global:W.processos)) { if ($x) { [pscustomobject]$x } } }
 function global:Get-NetTCPConnection { param($State, $ErrorAction) }
+function global:Get-NetNeighbor { foreach ($x in @($global:W.vizinhos)) { if ($x) { [pscustomobject]$x } } }
+function global:Get-NetRoute { param($DestinationPrefix) foreach ($x in @($global:W.rotas)) { if ($x) { [pscustomobject]$x } } }
+
+if ($Script -notlike '*sensores.ps1') {
+    function global:Get-AuthenticodeSignature { param($LiteralPath) $d = $global:W.assinados[[IO.Path]::GetFileName($LiteralPath)]
+        [pscustomobject]@{ Status = $(if ($d) { 'Valid' } else { 'NotSigned' }); SignerCertificate = $(if ($d) { [pscustomobject]@{ Subject = "CN=$d, O=x" } }) } }
+}
 
 # ---------- Ventoinha ----------
 if ($Script -like '*sensores.ps1') {
@@ -76,14 +84,67 @@ public static class Notebook {
         [IO.Directory]::CreateDirectory($pastaDll) | Out-Null
         [IO.File]::WriteAllText((Join-Path $pastaDll 'InsydeDCHU.dll'), 'x')
     }
+    # O driver da ASUS tambem. A curva pedida vira a velocidade, e escolher o modo volta ao automatico.
+    $asus = @'
+public static class Asus {
+    public static int Fan = 22, Modo = 2; public static bool Manual; public static System.Collections.Generic.List<string> Feitos = new System.Collections.Generic.List<string>();
+    public static bool Abrir() { return true; }
+    public static int Ler(uint i) { return i == 0x00120075 ? Modo : i == 0x00110013 || i == 0x00110014 ? Fan : i == 0x00120094 ? 64 : i == 0x00120097 ? 51 : -65536; }
+    public static bool TemCurva(uint i) { return true; }
+    public static bool Mandar(uint i, byte[] d) {
+        Feitos.Add(i.ToString("X8") + ":" + string.Join(",", d));
+        if (i == 0x00120075) { Manual = false; Fan = 22; } else { Manual = true; Fan = d[8] * 55 / 100; }
+        return true;
+    }
+}
+'@
     function global:Get-AuthenticodeSignature { param($LiteralPath) [pscustomobject]@{ Status = $(if ($global:W.clevo.semAssinatura) { 'NotSigned' } else { 'Valid' }) } }
     function global:Add-Type { param($AssemblyName, $TypeDefinition, $ReferencedAssemblies, $ErrorAction)
         if (-not $TypeDefinition) { return }
         if ($temDchu) { $TypeDefinition = $TypeDefinition.Replace('static class Notebook', 'static class NotebookReal') + $dchu }
+        if ($global:W.marca.tipo -eq 'asus') { $TypeDefinition = $TypeDefinition.Replace('static class Asus', 'static class AsusReal'); if ($TypeDefinition -like '*AsusReal*') { $TypeDefinition += $asus } }
         & $add -TypeDefinition $TypeDefinition
     }
 }
-function global:Get-WmiObject { param($Class, $Namespace, $ErrorAction)
+# Notebooks de outras marcas: cada um guarda o que foi mandado e responde como o de verdade
+function global:Notebook-Marca($classe, $listar) {
+    $o = [pscustomobject]@{ Name = $classe }
+    function global:Volta($v) { [pscustomobject]@{ ReturnValue = $true; saida = $v } }
+    $m = $global:W.marca
+    if ($m.tipo -eq 'dell' -and $classe -eq 'AWCCWmiMethodFunction') {
+        $o | Add-Member ScriptMethod Thermal_Information { param($a) $a = [uint32]$a; $op = $a -band 0xFF; $id = ($a -shr 8) -band 0xFF
+            Volta ([uint32]$(switch ($op) { 2 { 0x04000202 } 3 { @(0x32, 0x33)[$id] } 4 { $(if ($id -eq 1) { 66 } else { 58 }) } 5 { 1800 + 30 * [int]$global:W.marca["v$id"] } 11 { 0xA0 } default { 0 } })) }
+        $o | Add-Member ScriptMethod GetFanSensors { param($a) Volta ([uint32]$(if ((([uint32]$a -shr 8) -band 0xFF) -eq 0x32) { 1 } else { 6 })) }
+        $o | Add-Member ScriptMethod Thermal_Control { param($a) $a = [uint32]$a; Anotar "dell $a"
+            if ($global:W.marca.recusa) { return Volta ([uint32]1) }
+            if (($a -band 0xFF) -eq 1) { $global:W.marca.modo = ($a -shr 8) -band 0xFF } else { $global:W.marca["v$(($a -shr 8) -band 0xFF)"] = ($a -shr 16) -band 0xFF }
+            Volta ([uint32]0) }
+        return $o
+    }
+    if ($m.tipo -eq 'lenovo' -and $classe -eq 'LENOVO_FAN_METHOD') {
+        $o | Add-Member ScriptMethod Fan_GetCurrentFanSpeed { param($f) Volta ([int]$(if ($global:W.marca.cheio) { 4900 } else { 2100 })) }
+        $o | Add-Member ScriptMethod Fan_GetCurrentSensorTemperature { param($s) Volta ([int]$(if ($s -eq 3) { 67 } else { 54 })) }
+        $o | Add-Member ScriptMethod Fan_Set_FullSpeed { param($s) Anotar "lenovo $s"; $global:W.marca.cheio = [bool]$s }
+        return $o
+    }
+    if ($m.tipo -eq 'acer' -and $classe -eq 'ClasseDaAcer') {
+        $o | Add-Member ScriptMethod GetGamingSysInfo { param($a) $id = ([uint32]$a -shr 8) -band 0xFF
+            Volta ([uint64]$(switch ($id) { 1 { 63 * 256 } 10 { 52 * 256 } default { [uint64](2000 + 40 * [int]$global:W.marca.v) * 256 } })) }
+        $o | Add-Member ScriptMethod SetGamingFanBehavior { param($a) Anotar "acer modo $a"; $global:W.marca.manual = [uint64]$a -eq 0xC30009; if (-not $global:W.marca.manual) { $global:W.marca.v = 0 }; Volta ([uint32]0) }
+        $o | Add-Member ScriptMethod SetGamingFanSpeed { param($a) Anotar "acer vel $a"; $global:W.marca.v = ([uint64]$a -shr 8) -band 0xFF; Volta ([uint64]0) }
+        return $o
+    }
+}
+function global:Invoke-CimMethod { param($InputObject, $MethodName, $Arguments)
+    $p = $Arguments.InData; $d = @(0) * 128
+    if ($p.Command -ne 0x20008 -or ($p.Sign -join ',') -ne '83,69,67,85') { return [pscustomobject]@{ OutData = [pscustomobject]@{ rwReturnCode = 3; Data = $null } } }
+    if ($p.CommandType -eq 0x27) { Anotar "hp $($p.hpqBData[0])"; $global:W.marca.cheio = $p.hpqBData[0] -eq 1 }
+    if ($p.CommandType -eq 0x2D) { $d[0] = $d[1] = $(if ($global:W.marca.cheio) { 55 } else { 21 }) }
+    [pscustomobject]@{ OutData = [pscustomobject]@{ rwReturnCode = $(if ($global:W.marca.recusa) { 3 } else { 0 }); Data = [byte[]]$d } } }
+function global:New-CimInstance { param($ClassName, $Namespace, $Property, [switch]$ClientOnly) [pscustomobject]$Property }
+function global:Get-WmiObject { param($Class, $Namespace, $ErrorAction, [switch]$List)
+    if ($List) { return [pscustomobject]@{ Name = 'ClasseDaAcer'; Qualifiers = @{ guid = @{ Value = '{7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56}' } } } }
+    if ($Class -in 'AWCCWmiMethodFunction', 'LENOVO_FAN_METHOD', 'ClasseDaAcer') { return Notebook-Marca $Class }
     if ($Class -ne 'CLEVO_GET' -or $global:W.clevo.tipo -notin 'raw', 'g5') { return }
     $global:W.clevo.porcento = 40; $global:W.clevo.manual = $false
     $o = [pscustomobject]@{}
@@ -106,4 +167,5 @@ function global:Get-WmiObject { param($Class, $Namespace, $ErrorAction)
 # Em um escopo proprio, para as variaveis daqui nao se misturarem com as do script
 if ($Entrada) { & $Script -Entrada $Entrada -Saida $Saida } else { & $Script }
 if ($temDchu) { $W.clevo.manual = [Notebook]::Manual; $W.clevo.porcento = [int][math]::Round([Notebook]::Bruto / 2.55); $W.feitos += @([Notebook]::Feitos) }
+if ($W.marca.tipo -eq 'asus') { $W.marca.manual = [Asus]::Manual; $W.feitos += @([Asus]::Feitos) }
 if ($Estado) { [IO.File]::WriteAllText($Estado, (ConvertTo-Json $global:W -Depth 8 -Compress)) }

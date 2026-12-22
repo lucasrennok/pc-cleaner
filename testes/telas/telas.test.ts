@@ -63,6 +63,22 @@ test('todas as abas abrem e analisam sem quebrar', async () => {
 	}
 });
 
+test('firewall: separa rede de casa e internet, e os detalhes dizem quem é', async () => {
+	await aba('Firewall');
+	await w.getByRole('heading', { name: /Da sua rede/ }).waitFor();
+	const barradas = w.locator('details', { hasText: 'Tentativas barradas' });
+	const roteador = barradas.getByRole('row', { name: /192\.168\.0\.1 / }).first();
+	await roteador.getByText('Seu roteador').waitFor();
+	assert.equal(await roteador.getByRole('button', { name: 'Bloquear' }).count(), 0, 'bloquear o roteador cortaria a internet');
+	await roteador.getByRole('button', { name: 'Detalhes' }).click();
+	await w.getByText('02:00:5E:10:00:01').waitFor();
+	const varredura = barradas.getByRole('row', { name: /203\.0\.113\.40/ }).first();
+	await varredura.getByText('Varredura de 96 portas').waitFor();
+	await varredura.getByRole('button', { name: 'Detalhes' }).click();
+	await w.getByText('Provedor de Exemplo', { exact: true }).waitFor();
+	if (process.env.FOTO) await w.screenshot({ path: process.env.FOTO });
+});
+
 test('nada é apagado sem confirmar', async () => {
 	await aba('Limpeza');
 	await w
@@ -90,6 +106,61 @@ test('senhas: guarda, tranca e só abre com a senha mestra', async () => {
 	await w.getByLabel('Senha mestra').fill(codigo);
 	await botao('Abrir').click();
 	await botao('Nova conta').waitFor();
+});
+
+// No Linux o Electron não sabe dizer se a janela está escondida, então o teste anota o último pedido.
+const escondida = () =>
+	app.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows()[0] as unknown as { pedido?: boolean }).pedido ?? false);
+/** A tela avisa o processo principal logo depois de desenhar. */
+const ateEsconder = async (sim: boolean) => {
+	for (let i = 0; i < 40 && (await escondida()) !== sim; i++) await w.waitForTimeout(50);
+	assert.equal(await escondida(), sim);
+};
+
+test('a janela só some das capturas com as senhas à vista', async () => {
+	await app.evaluate(({ BrowserWindow }) => {
+		const j = BrowserWindow.getAllWindows()[0] as Electron.BrowserWindow & { pedido?: boolean };
+		const antes = j.setContentProtection.bind(j);
+		j.setContentProtection = (sim) => antes((j.pedido = sim));
+	});
+	await aba('Rede');
+	await aba('Senhas');
+	await ateEsconder(true);
+	// Outra aba, com o cofre ainda aberto: não há senha nenhuma na tela.
+	await aba('Rede');
+	await ateEsconder(false);
+	await aba('Senhas');
+	await ateEsconder(true);
+	await botao('Trancar').click();
+	await ateEsconder(false);
+	await aba('Painel');
+	await w.waitForTimeout(300);
+	assert.equal(await escondida(), false);
+	await aba('Senhas');
+	assert.equal(await escondida(), false);
+	await w.getByLabel('Senha mestra').fill(codigo);
+	await botao('Abrir').click();
+	await ateEsconder(true);
+});
+
+test('juntar uma cópia soma as contas sem trocar as daqui', async () => {
+	const copia = path.join(temp, 'copia.cofre');
+	await app.evaluate(({ dialog }, arquivo) => {
+		dialog.showSaveDialog = async () => ({ canceled: false, filePath: arquivo });
+		dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [arquivo] });
+	}, copia);
+	await aba('Senhas');
+	await botao('Salvar cópia').click();
+	await w.getByText('Cópia salva').waitFor();
+	await botao('Nova conta').click();
+	await w.getByLabel('Nome').fill('Conta de depois');
+	await botao('Gerar').click();
+	await botao('Salvar conta').click();
+	await w.getByText('Conta de depois').first().waitFor();
+	await botao('Escolher arquivo').click();
+	await w.getByText('Nenhuma conta nova na cópia').waitFor();
+	await w.getByText('1 já estava aqui igual e não foi repetida').waitFor();
+	assert.equal(await w.getByRole('button', { name: /^Editar / }).count(), 2);
 });
 
 test('temperaturas: aplica, avisa quem disputa e para tudo', async () => {
@@ -147,7 +218,7 @@ test('atualizações andam em segundo plano sem travar as outras abas, e dá par
 	await w.locator('dialog').getByRole('button', { name: 'Atualizar', exact: true }).click();
 	await w.getByText('Atualizando, 0 de 2 prontos').waitFor();
 	await aba('Inicialização');
-	assert.equal(await botao('Desativar').first().isEnabled(), true);
+	assert.equal(await botao('Remover').first().isEnabled(), true);
 	await aba('Atualizações');
 	await botao('Pular').click();
 	await botao('Parar este e seguir').click();
@@ -158,10 +229,92 @@ test('ameaças: falso positivo sai da lista e dá para voltar atrás', async () 
 	await aba('Ameaças');
 	await w.getByRole('checkbox', { name: 'instalador-jogo.exe' }).check();
 	await botao('É falso positivo').click();
+	await w.getByLabel('Por que você confia?').fill('Baixei do site oficial');
 	await botao('Marcar como falso positivo').click();
 	await w.getByRole('heading', { name: 'Marcados como falso positivo' }).waitFor();
+	await w.getByText('Sua nota: Baixei do site oficial').waitFor();
 	await botao('Voltar a avisar').click();
 	await w.getByRole('heading', { name: 'Marcados como falso positivo' }).waitFor({ state: 'detached' });
+});
+
+test('listas grandes recolhem, e a escolha fica guardada ao trocar de aba', async () => {
+	await aba('Segurança');
+	const secao = w.locator('details', { has: w.getByRole('heading', { name: 'Câmera e microfone' }) });
+	await secao.getByText('Discord').first().waitFor();
+	await secao.locator('summary').click();
+	assert.equal(await secao.getByText('Permissões da câmera').isVisible(), false);
+	await aba('Limpeza');
+	await botao('Recolher Navegadores').click();
+	assert.equal(await w.getByText('Google Chrome', { exact: true }).isVisible(), false);
+	await aba('Segurança');
+	assert.equal(await secao.getByText('Permissões da câmera').isVisible(), false);
+	await secao.locator('summary').click();
+	await aba('Limpeza');
+	await botao('Mostrar Navegadores').click();
+	await w.getByText('Google Chrome', { exact: true }).waitFor();
+});
+
+test('segurança: diz o que é conhecido e o que é suspeita, aceita com uma nota e faz o teste da isca', async () => {
+	await aba('Segurança');
+	const linha = (nome: string) => w.locator('.linha', { has: w.locator('strong', { hasText: nome }) });
+	await linha('AnyDesk').getByText('Programa conhecido, não é vírus').waitFor();
+	await linha('atalhos').getByText('Suspeita, vale pesquisar para ter certeza').waitFor();
+	await linha('AnyDesk').getByRole('button', { name: 'Eu conheço' }).click();
+	await w.getByLabel('Por que você confia?').fill('Uso com a família');
+	await botao('É falso positivo').click();
+	await w.getByText('Uso com a família').waitFor();
+	await botao('Voltar a avisar').click();
+	await linha('AnyDesk').getByRole('button', { name: 'Eu conheço' }).waitFor();
+	await botao('Começar').click();
+	const palavra = await w.locator('.isca code').innerText();
+	assert.equal(await botao('Procurar quem gravou').isEnabled(), false);
+	await w.getByLabel('Palavra do teste').fill(palavra);
+	await botao('Procurar quem gravou').click();
+	await w.getByText('Ninguém gravou a palavra em 184 arquivos mudados').waitFor();
+});
+
+test('inicialização: desativar mantém na lista, ativar volta, e remover pede confirmação', async () => {
+	await aba('Inicialização');
+	const steam = w.getByRole('row', { name: /Steam/ });
+	await steam.getByRole('button', { name: 'Desativar' }).click();
+	await steam.getByText('Desativado').waitFor();
+	await steam.getByRole('button', { name: 'Ativar' }).click();
+	await steam.getByText('Ativado').waitFor();
+	await steam.getByRole('button', { name: 'Remover' }).click();
+	await botao('Remover com backup').click();
+	await steam.waitFor({ state: 'detached' });
+});
+
+test('rede: cortar a internet de um programa tem volta na mesma aba', async () => {
+	await aba('Rede');
+	await w
+		.getByRole('row', { name: /Discord/ })
+		.getByRole('button', { name: 'Cortar internet' })
+		.click();
+	await w.locator('dialog').getByRole('button', { name: 'Cortar internet' }).click();
+	await botao('Voltar internet').click();
+	await w.getByText('Discord voltou a ter internet').waitFor();
+	await botao('Voltar internet').waitFor({ state: 'detached' });
+});
+
+test('firewall: liberar na rede pública e excluir pedem confirmação', async () => {
+	await aba('Firewall');
+	const steam = w.getByRole('row', { name: /Steam/ });
+	await steam.getByRole('button', { name: 'Liberar na rede pública' }).click();
+	await w.getByText('Você quer mesmo liberar na rede pública?').waitFor();
+	await botao('Cancelar').click();
+	await steam.getByRole('button', { name: 'Excluir regra Steam' }).click();
+	await botao('Excluir com backup').click();
+	await steam.waitFor({ state: 'detached' });
+});
+
+test('otimização: mostra o plano de energia em uso e troca pelo recomendado', async () => {
+	await aba('Otimização');
+	await w.getByText('Em uso agora: Equilibrado').waitFor();
+	await botao('Usar agora').click();
+	await w.getByText('Em uso agora: Alto desempenho').waitFor();
+	await botao('Voltar como era').first().click();
+	await w.getByText('Em uso agora: Equilibrado').waitFor();
 });
 
 test('mostra que há versão nova', async () => {

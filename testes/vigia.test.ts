@@ -138,16 +138,23 @@ test('espiões: na primeira vez só o perigoso, depois tudo o que é novo, uma v
 		id: nome,
 		tipo: 'controle',
 		nivel,
+		certeza: 'conhecido',
+		assinante: '',
 		nome,
 		caminho: '',
 		aberto: true,
 		texto: '',
 	});
-	let p: AnalisePrivacidade = { usos: [uso('Zoom')], itens: [espiao('AnyDesk', 'atencao'), espiao('xmrig', 'perigo')] };
+	let p: AnalisePrivacidade = {
+		completo: false,
+		aceitos: [],
+		usos: [uso('Zoom')],
+		itens: [espiao('AnyDesk', 'atencao'), espiao('xmrig', 'perigo')],
+	};
 	const v = montar({ analisarPrivacidade: async () => p });
 	await v.rodada(true);
 	assert.deepEqual(eventos, ['Controle remoto: xmrig']);
-	p = { usos: [uso('Zoom'), uso('Estranho')], itens: [...p.itens, espiao('RustDesk', 'atencao')] };
+	p = { ...p, usos: [uso('Zoom'), uso('Estranho')], itens: [...p.itens, espiao('RustDesk', 'atencao')] };
 	await v.rodada(true);
 	await v.rodada(true);
 	assert.deepEqual(eventos.slice(1), ['Controle remoto: RustDesk', 'Estranho usou a câmera pela primeira vez']);
