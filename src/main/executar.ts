@@ -6,6 +6,7 @@ import { Worker } from 'node:worker_threads';
 import { pastas } from './caminhos.ts';
 import { codigosDoPacote, conferirScript } from './integridade.ts';
 import type { Movido } from './backup.ts';
+import type { ResultadoIsca } from '../compartilhado/tipos.ts';
 import type { Medida, Varredura } from './disco.ts';
 import type { ExtensaoLida } from './extensoes-lidas.ts';
 import type { Pedido } from './trabalhador.ts';
@@ -18,6 +19,7 @@ interface Respostas {
 	mover: Movido;
 	restaurar: { feitos: number; avisos: string[] };
 	excluir: number;
+	isca: ResultadoIsca;
 }
 type RespostaDe<P extends Pedido> = Respostas[P['tipo']];
 
@@ -84,7 +86,8 @@ export function caminhoDoScript(nome: string): string {
 	const codigos = codigosDoPacote();
 	const arquivo = path.join(pastas.scripts, `${nome}.ps1`);
 	conferirScript(arquivo, nome, codigos);
-	conferirScript(path.join(pastas.scripts, 'comum.ps1'), 'comum', codigos);
+	// Os que são chamados de dentro dele também contam.
+	for (const n of nome === 'sensores' ? ['marcas'] : ['comum']) conferirScript(path.join(pastas.scripts, `${n}.ps1`), n, codigos);
 	return arquivo;
 }
 

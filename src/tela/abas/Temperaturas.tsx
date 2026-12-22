@@ -78,6 +78,10 @@ function Controles({ e, mudar }: { e: EstadoTermico; mudar(fazer: () => Promise<
 	const [confirmando, setConfirmando] = useState(false);
 	const [testando, setTestando] = useState(false);
 	const temControle = !!e.leitura?.controle;
+	const soMaximo = e.leitura?.ajusteVentoinha === 'maximo';
+	const modos = (Object.entries(MODOS) as [ModoVentoinha, [string, string]][]).filter(
+		([m]) => !soMaximo || m === 'automatico' || m === 'maximo',
+	);
 	const v = (m: Partial<AjusteTermico['ventoinha']>) => setA((x) => ({ ...x, ventoinha: { ...x.ventoinha, ...m } }));
 	const l = (m: Partial<AjusteTermico['limite']>) => setA((x) => ({ ...x, limite: { ...x.limite, ...m } }));
 	const nada = a.ventoinha.modo === 'automatico' && !a.limite.ligado;
@@ -105,17 +109,12 @@ function Controles({ e, mudar }: { e: EstadoTermico; mudar(fazer: () => Promise<
 						faz.
 					</p>
 				)}
-				{!temControle && (
-					<p className="fraco">
-						Este PC não aceita comandos de ventoinha pelo app. Em notebooks Gigabyte e Clevo, o Control Center precisa estar instalado, mas
-						não aberto. Nos outros, use o programa do fabricante. O limite de temperatura e o teste abaixo funcionam mesmo assim.
-					</p>
-				)}
+				{!temControle && <p className="fraco">O limite de temperatura e o teste de estresse abaixo funcionam mesmo assim.</p>}
 				{temControle && (
 					<>
 						<fieldset className="modos">
 							<legend className="so-leitor">Como a ventoinha funciona</legend>
-							{(Object.entries(MODOS) as [ModoVentoinha, [string, string]][]).map(([m, [nome, texto]]) => (
+							{modos.map(([m, [nome, texto]]) => (
 								<label key={m} className="opcao">
 									<input type="radio" name="modo" checked={a.ventoinha.modo === m} onChange={() => v({ modo: m })} />
 									<span>
@@ -159,7 +158,11 @@ function Controles({ e, mudar }: { e: EstadoTermico; mudar(fazer: () => Promise<
 									<strong>{p}%</strong>
 								</label>
 							))}
-						<p className="fraco">Nunca fica abaixo de 30%, e vai a 100% se passar de 90 °C.</p>
+						<p className="fraco">
+							{soMaximo
+								? 'O fabricante só deixa outros programas ligarem no máximo ou devolverem ao automático.'
+								: 'Nunca fica abaixo de 30%, e vai a 100% se passar de 90 °C.'}
+						</p>
 					</>
 				)}
 
@@ -444,6 +447,21 @@ export function Temperaturas() {
 						</>
 					)}
 					<h2 className="solto">Controles do hardware</h2>
+					{l.semControle && (
+						<div className="nota" role="note">
+							<Fan size={18} />
+							<p>
+								<strong>Ventoinha: não é possível controlar por falta de compatibilidade ou problema específico.</strong>{' '}
+								{l.semControle.texto}
+							</p>
+							{l.semControle.suporteGigabyte && (
+								<button className="botao" onClick={() => void api.abrirSiteOficial('gigabyte')}>
+									<ExternalLink size={16} />
+									Suporte da Gigabyte
+								</button>
+							)}
+						</div>
+					)}
 					{admin ? (
 						<PortaSenha texto="Mexer na ventoinha e nos limites é delicado, então precisa da senha mestra.">
 							<Controles key={String(cofre?.aberto)} e={e} mudar={mudar} />
