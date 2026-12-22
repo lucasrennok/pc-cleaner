@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { OrigemBloqueada, RegraFirewall } from '../compartilhado/tipos.ts';
+import type { RegraFirewall } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
 
 /** Uma regra no formato do registro: v2.31|Action=Allow|Active=TRUE|Dir=In|App=C:\...|Name=...| */
@@ -50,21 +50,3 @@ export function avaliarRegra(chave: string, texto: string, existe: (caminho: str
 }
 
 export const nomeDoPrograma = (caminho: string) => path.win32.basename(caminho).replace(/\.exe$/i, '');
-
-/** Lê o log do firewall do Windows e soma as tentativas barradas por origem. */
-export function lerBloqueios(log: string, limite = 30): OrigemBloqueada[] {
-	const origens = new Map<string, { tentativas: number; portas: Set<string> }>();
-	for (const linha of log.split(/\r?\n/)) {
-		// data hora ação protocolo origem destino porta-origem porta-destino ... sentido
-		const [, , acao, , origem, , , porta] = linha.split(' ');
-		if (acao !== 'DROP' || !origem || !/\bRECEIVE\b/.test(linha)) continue;
-		const o = origens.get(origem) ?? { tentativas: 0, portas: new Set<string>() };
-		o.tentativas++;
-		if (porta && porta !== '-') o.portas.add(porta);
-		origens.set(origem, o);
-	}
-	return [...origens]
-		.map(([ip, o]) => ({ ip, tentativas: o.tentativas, portas: o.portas.size }))
-		.sort((a, b) => b.tentativas - a.tentativas)
-		.slice(0, limite);
-}
