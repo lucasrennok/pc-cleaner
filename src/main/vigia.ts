@@ -214,7 +214,7 @@ export function criarVigia(f: Ferramentas) {
 					chave: i.id,
 					gravidade: i.nivel,
 					titulo: `${TIPO_ESPIAO[i.tipo]}: ${i.nome}`,
-					detalhe: i.texto,
+					detalhe: i.certeza === 'suspeita' ? `Suspeita, vale pesquisar. ${i.texto}` : i.texto,
 					alvo: i.nome,
 				})),
 				...usos.map((u) => ({
@@ -304,7 +304,7 @@ export function criarVigia(f: Ferramentas) {
 				contar({
 					tipo: 'atualizacao',
 					gravidade: 'atencao',
-					titulo: plural(n, 'atualização importante', 'atualizações importantes'),
+					titulo: `Windows e programas: ${plural(n, 'atualização importante', 'atualizações importantes')}`,
 					detalhe: itens
 						.filter((i) => i.importante)
 						.slice(0, 5)
