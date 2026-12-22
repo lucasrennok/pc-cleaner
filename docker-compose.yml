@@ -1,0 +1,24 @@
+# docker compose run --rm testes     roda todos os testes
+# docker compose run --rm analise    roda os analisadores de segurança
+# docker compose up demo             abre a demonstração em http://localhost:6080/vnc_lite.html
+x-comum: &comum
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  shm_size: 1gb
+
+services:
+  testes:
+    <<: *comum
+    profiles: [testes]
+    build: { context: ., dockerfile: docker/Dockerfile, target: testes }
+
+  analise:
+    <<: *comum
+    profiles: [analise]
+    build: { context: ., dockerfile: docker/Dockerfile, target: analise }
+
+  demo:
+    <<: *comum
+    build: { context: ., dockerfile: docker/Dockerfile, target: demo }
+    # Só este PC consegue abrir: sem o 127.0.0.1, a rede toda veria a tela.
+    ports: ['127.0.0.1:6080:6080']

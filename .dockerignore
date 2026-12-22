@@ -1,0 +1,8 @@
+node_modules
+dist
+instalador
+relatorios
+.stryker-tmp
+*.txt
+*.cofre
+backup*/
