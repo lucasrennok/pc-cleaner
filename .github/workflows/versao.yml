@@ -1,0 +1,35 @@
+name: Nova versão
+
+# A cada mudança na main, publica a versão com a lista do que mudou, tirada dos commits. O instalador é outro workflow.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: versao
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    name: Publicar versão
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # criar a tag e a página da versão
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decidir a versão
+        id: decidir
+        run: node ferramentas/versao.mjs "$RUNNER_TEMP/notas.md"
+      - name: Publicar
+        if: steps.decidir.outputs.versao != ''
+        run: gh release create "v$VERSAO" --target "$GITHUB_SHA" --title "PC Cleaner $VERSAO" --notes-file "$RUNNER_TEMP/notas.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSAO: ${{ steps.decidir.outputs.versao }}

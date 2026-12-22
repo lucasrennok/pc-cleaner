@@ -1,0 +1,101 @@
+name: Gerar instalador
+
+# Só roda quando alguém clica em "Run workflow".
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: Versão já publicada, como v0.4.0. Vazio usa a mais recente.
+        type: string
+        default: ''
+      publicar:
+        description: Colocar o .exe na página da versão
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: instalador
+  cancel-in-progress: false
+
+jobs:
+  versao:
+    name: Escolher a versão
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # ler as versões publicadas
+    outputs:
+      tag: ${{ steps.escolher.outputs.tag }}
+    steps:
+      - id: escolher
+        run: |
+          tag="${PEDIDA:-$(gh release view --json tagName --jq .tagName)}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Versão inválida: use algo como v0.4.0"; exit 1; }
+          gh release view "$tag" > /dev/null
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PEDIDA: ${{ inputs.versao }}
+
+  gerar:
+    name: Gerar o .exe
+    needs: versao
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read # baixar o código
+      id-token: write # assinar a origem do arquivo
+      attestations: write # registrar a origem do arquivo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.versao.outputs.tag }}
+          persist-credentials: false
+      # Sem cache de propósito: nada de fora desta execução entra no instalador.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Gerar
+        shell: bash
+        run: |
+          npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+          npm run instalador
+          cd instalador && sha256sum ./*.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+        env:
+          TAG: ${{ needs.versao.outputs.tag }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: instalador/*.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instalador
+          path: |
+            instalador/*.exe
+            instalador/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  publicar:
+    name: Colocar na página da versão
+    needs: [versao, gerar]
+    if: inputs.publicar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # anexar o .exe à versão
+      actions: read # baixar o arquivo gerado acima
+    steps:
+      - name: Anexar
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name instalador --dir instalador
+          gh release upload "$TAG" instalador/*.exe instalador/SHA256SUMS.txt --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.versao.outputs.tag }}

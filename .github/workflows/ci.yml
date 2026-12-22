@@ -1,0 +1,70 @@
+name: Qualidade
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [main, dev]
+
+permissions: {}
+
+concurrency:
+  group: qualidade-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Testes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # baixar o código
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Tipos, regras, formatação e testes
+        run: npm run verificar
+      - name: Scripts do PowerShell em um Windows de mentira
+        run: npm run test:scripts
+      - name: Caos, com falhas sorteadas
+        run: npm run test:caos
+        env:
+          CAOS_RODADAS: 1000
+      - name: Telas
+        run: |
+          # O Ubuntu 24.04 barra o isolamento do Chromium, e aqui a máquina já é descartável.
+          node node_modules/electron/install.js
+          npm run construir
+          xvfb-run -a npm run test:telas
+      - name: Mensagens dos commits
+        if: github.event_name == 'pull_request'
+        run: npx commitlint --from "$BASE" --to "$TOPO" --verbose
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TOPO: ${{ github.event.pull_request.head.sha }}
+
+  windows:
+    name: Windows de verdade
+    runs-on: windows-2025
+    timeout-minutes: 25
+    permissions:
+      contents: read # baixar o código
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Scripts no PowerShell 5.1
+        run: npm run test:windows

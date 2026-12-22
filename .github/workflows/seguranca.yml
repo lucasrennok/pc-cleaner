@@ -1,0 +1,79 @@
+name: Segurança
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: seguranca-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analisadores:
+    name: Analisadores
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # baixar o código
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # o gitleaks olha todos os commits
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Instalar
+        run: |
+          bash ferramentas/instalar-analisadores.sh "$RUNNER_TEMP/analisadores"
+          echo "$RUNNER_TEMP/analisadores" >> "$GITHUB_PATH"
+          pipx install semgrep==1.190.0
+          pipx install zizmor==1.33.1
+          pipx install actionlint-py==1.7.12.25
+      - name: Segredos, dependências, código, Docker e pipeline
+        run: bash ferramentas/analisar.sh
+
+  codeql:
+    name: CodeQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # baixar o código
+      security-events: write # mostrar o resultado na aba Security
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: javascript-typescript, actions
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+
+  docker:
+    name: Imagens do Docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read # baixar o código
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Gerar a demonstração e ver se abre
+        run: |
+          docker compose build demo
+          docker compose up --detach --wait demo
+          docker compose down
+      - name: Falhas conhecidas na imagem
+        run: |
+          bash ferramentas/instalar-analisadores.sh "$RUNNER_TEMP/analisadores"
+          # Só o que já tem correção: o resto depende do Debian.
+          "$RUNNER_TEMP/analisadores/trivy" image --quiet --ignore-unfixed --severity CRITICAL --exit-code 1 "$(docker compose config --images demo)"
