@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { EmailVigiado, Vazamento } from '../compartilhado/tipos.ts';
-import { guardado, objeto, textos } from './guardar.ts';
+import { guardadoCifrado, objeto, textos } from './guardar.ts';
 
 // Senhas: só os 5 primeiros caracteres do código da senha saem do PC. O Have I Been Pwned devolve todos os códigos
 // que começam assim, e a comparação é feita aqui. Ninguém do outro lado fica sabendo qual era.
 // E-mails: a consulta por e-mail do Have I Been Pwned é paga, então o app usa o XposedOrNot, que é gratuito.
-// Nesse caso o endereço vai inteiro, e só quando a pessoa pede.
+// Nesse caso o endereço vai inteiro, e só o que a pessoa digitou. No PC, a lista fica cifrada com a conta do Windows.
 
 export type Buscar = (url: string, opcoes?: { headers?: Record<string, string> }) => Promise<Response>;
 const buscarNaRede: Buscar = (url, o) => fetch(url, { ...o, signal: AbortSignal.timeout(15_000), redirect: 'error' });
@@ -66,7 +66,7 @@ export function lerVazamentos(resposta: unknown): Vazamento[] {
 		.sort((a, b) => b.quando.localeCompare(a.quando));
 }
 
-const guarda = guardado('vazamentos.json', (b): EmailVigiado[] =>
+const guarda = guardadoCifrado('vazamentos.json', (b): EmailVigiado[] =>
 	(Array.isArray(b) ? b : []).flatMap((x) => {
 		const o = objeto(x);
 		if (typeof o.email !== 'string' || !EMAIL.test(o.email)) return [];

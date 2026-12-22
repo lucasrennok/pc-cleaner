@@ -46,7 +46,11 @@ export function CriarSenhaMestra({ aoFechar }: { aoFechar(): void }) {
 	const [conferindo, setConferindo] = useState(false);
 	const [final, setFinal] = useState('');
 	const [erro, setErro] = useState('');
-	useEffect(() => void api.criarSenhaMestra().then(setCodigo, (e: Error) => setErro(e.message)), []);
+	useEffect(() => {
+		void api.criarSenhaMestra().then(setCodigo, (e: Error) => setErro(e.message));
+		// Ao sair daqui, por qualquer caminho, a janela volta a aparecer nas capturas.
+		return () => void api.senhasNaTela('codigo', false);
+	}, []);
 
 	const confirmar = async (e: FormEvent) => {
 		e.preventDefault();
@@ -126,6 +130,18 @@ export function PortaSenha({ texto, foco = false, children }: { texto: string; f
 				<button className="botao principal" onClick={() => setCriando(true)}>
 					Criar senha mestra
 				</button>
+				<button
+					className="botao"
+					onClick={() =>
+						void api.usarCopiaCofre().then(
+							(r) => r?.situacao === 'adotada' && mudarCofre(r.estado),
+							(e: Error) => setErro(e.message),
+						)
+					}
+				>
+					Já tenho uma cópia
+				</button>
+				{erro && <p className="texto-perigo">{erro}</p>}
 				{criando && <CriarSenhaMestra aoFechar={() => setCriando(false)} />}
 			</div>
 		);

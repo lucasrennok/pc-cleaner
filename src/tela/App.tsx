@@ -128,6 +128,10 @@ function apontar(main: HTMLElement, alvo: string): () => void {
 		clearInterval(t);
 		const linha = achado?.closest('tr, .linha, section');
 		if (!linha) return;
+		// Uma lista recolhida abre para mostrar o item.
+		const secao = achado?.closest('details');
+		if (secao) secao.open = true;
+		if (achado?.closest('[hidden]')) achado.closest('.grupo')?.querySelector<HTMLButtonElement>('.recolher-grupo')?.click();
 		linha.scrollIntoView({ block: 'center' });
 		linha.classList.add('apontado');
 		window.setTimeout(() => linha.classList.remove('apontado'), 5000);
@@ -174,6 +178,7 @@ export function App() {
 		document.documentElement.dataset.tema = estado.config.tema;
 	}, [estado.config.tema]);
 	useEffect(() => void principal.current?.scrollTo(0, 0), [aba]);
+	useEffect(() => void api.senhasNaTela('aba', aba === 'senhas'), [aba]);
 	const Tela = aba === 'painel' ? null : TELAS[aba];
 	return (
 		<div className="janela">

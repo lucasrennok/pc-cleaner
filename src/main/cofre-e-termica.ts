@@ -9,6 +9,7 @@ import type {
 	NovoEvento,
 	OpcoesSenha,
 	PeriodoTermico,
+	ResultadoCopia,
 	SenhaNova,
 } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
@@ -36,7 +37,17 @@ export interface ContextoProtegido {
 const LIMPAR_EM = 30_000;
 
 export function criarProtegidos(ctx: ContextoProtegido) {
-	const cofre = criarCofre(() => ctx.config().minutosTrancar);
+	/** A aba Senhas está na tela. Fora dela não há nada para esconder, mesmo com o cofre aberto. */
+	let naAba = false;
+	let criando = false;
+	/** Com senhas na tela, a janela some de capturas, gravações e transmissões. */
+	const ajustarCaptura = () => ctx.janela()?.setContentProtection(criando || (naAba && cofre.estado().aberto));
+	const cofre = criarCofre(
+		() => ctx.config().minutosTrancar,
+		undefined,
+		undefined,
+		() => ajustarCaptura(),
+	);
 	const termica = criarTermica({ ...ctx.hardware, exigirSenha: cofre.exigir, notificar: ctx.notificar, anotar: ctx.anotar });
 	let limpar: NodeJS.Timeout | null = null;
 	let copiada = '';
@@ -58,21 +69,43 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 		limpar = setTimeout(() => void limparCopia(), LIMPAR_EM);
 	}
 
-	/** Com senhas na tela, a janela some de capturas, gravações e transmissões. */
-	const esconder = (sim: boolean) => ctx.janela()?.setContentProtection(sim);
+	/** O caminho fica aqui: a tela nunca escolhe qual arquivo ler. */
+	let copia: string | null = null;
+	async function juntar(senha: string | null): Promise<ResultadoCopia> {
+		const r = await cofre.juntarCopia(copia!, senha);
+		if (!r) return { situacao: 'senha', arquivo: copia! };
+		const arquivo = copia!;
+		copia = null;
+		return { situacao: 'junta', arquivo, ...r };
+	}
 
 	const op = {
 		estadoCofre: async () => {
-			const e = cofre.estado();
-			if (!e.novo) esconder(e.aberto);
-			return e;
+			// Também é por aqui que o tempo sem uso tranca e libera a captura.
+			return cofre.estado();
 		},
 		criarSenhaMestra: async () => {
-			esconder(true);
-			return cofre.criar();
+			const codigo = cofre.criar();
+			criando = true;
+			ajustarCaptura();
+			return codigo;
 		},
-		confirmarSenhaMestra: (final: string) => cofre.confirmar(String(final)),
-		abrirCofre: (senha: string) => cofre.abrir(String(senha)),
+		/** A tela diz se há senhas, ou o código da primeira vez, à vista. */
+		senhasNaTela: async (oque: 'aba' | 'codigo', sim: boolean) => {
+			if (oque === 'aba') naAba = sim === true;
+			else criando = sim === true;
+			ajustarCaptura();
+		},
+		confirmarSenhaMestra: async (final: string) => {
+			const e = await cofre.confirmar(String(final));
+			ajustarCaptura();
+			return e;
+		},
+		abrirCofre: async (senha: string) => {
+			const e = await cofre.abrir(String(senha));
+			ajustarCaptura();
+			return e;
+		},
 		trancarCofre: async () => {
 			cofre.trancar();
 			return cofre.estado();
@@ -105,7 +138,15 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 			};
 			const j = ctx.janela();
 			const { filePaths } = j ? await dialog.showOpenDialog(j, opcoes) : await dialog.showOpenDialog(opcoes);
-			return filePaths[0] ? cofre.usarCopia(filePaths[0]) : null;
+			const arquivo = filePaths[0];
+			if (!arquivo) return null;
+			if (cofre.estado().novo) return { situacao: 'adotada' as const, estado: cofre.adotarCopia(arquivo) };
+			copia = arquivo;
+			return juntar(null);
+		},
+		juntarCopiaCofre: async (senha: string) => {
+			if (!copia) throw new Esperado('Escolha o arquivo de novo');
+			return juntar(String(senha));
 		},
 		importarSenhas: async () => {
 			cofre.exigir();
@@ -165,11 +206,11 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 			if (cofre.estado().aberto) {
 				const antes = new Set(
 					cofre
-						.listar()
+						.listar(false)
 						.filter((s) => s.vazada)
 						.map((s) => s.nome),
 				);
-				for (const nome of (await cofre.conferirVazadas(vezes)).filter((n) => !antes.has(n)))
+				for (const nome of (await cofre.conferirVazadas(vezes, false)).filter((n) => !antes.has(n)))
 					achados.push({ titulo: `A senha de ${nome} já vazou`, detalhe: 'Troque por uma nova, gerada pelo app.', alvo: nome });
 			}
 			return achados;
