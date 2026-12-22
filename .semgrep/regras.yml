@@ -1,0 +1,60 @@
+# Regras próprias: o que este projeto combinou de nunca fazer. As regras gerais vêm do Semgrep na pipeline.
+rules:
+  - id: rodar-pelo-terminal
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: 'Rodar pelo terminal abre espaço para injeção de comando. Use rodar() ou spawn com lista de argumentos.'
+    pattern-either:
+      - pattern: 'spawn($A, $B, {..., shell: true, ...})'
+      - pattern: exec(...)
+      - pattern: execSync(...)
+      - pattern: $X.exec(`...${...}...`, ...)
+    paths: { include: [src/main] }
+  - id: html-cru
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: 'HTML cru abre espaço para injeção. Deixe o React escrever o texto.'
+    pattern-either:
+      - pattern: $X.innerHTML = $Y
+      - pattern: $X.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+      - pattern: <$T dangerouslySetInnerHTML={...} />
+    paths: { include: [src/tela] }
+  - id: janela-sem-protecao
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: 'A tela não pode ter acesso ao Node nem sair do isolamento.'
+    pattern-either:
+      - pattern: '{..., nodeIntegration: true, ...}'
+      - pattern: '{..., contextIsolation: false, ...}'
+      - pattern: '{..., sandbox: false, ...}'
+      - pattern: '{..., webSecurity: false, ...}'
+  - id: endereco-montado
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: 'Só paginaDaVersao, SITES e os endereços fixos podem abrir no navegador. Confira de onde vem este endereço.'
+    pattern: shell.openExternal($URL)
+    paths: { include: [src/tela] }
+  - id: aleatorio-fraco
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: 'Math.random é previsível. Para senhas e chaves use node:crypto.'
+    pattern: Math.random()
+    paths: { include: [src] }
+  - id: segredo-no-log
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: 'Senha, chave ou código não podem ir para o logs.txt nem para o histórico.'
+    patterns:
+      - pattern-either:
+          - pattern: registrarInfo(<... $S ...>)
+          - pattern: anotarEvento(<... $S ...>)
+          - pattern: console.log(<... $S ...>)
+      - metavariable-regex: { metavariable: $S, regex: ^(senha|codigoMestre|chave|nova|repetida)$ }
+    paths: { include: [src/main/cofre.ts, src/main/cofre-e-termica.ts] }
+  - id: powershell-dinamico
+    languages: [generic]
+    severity: ERROR
+    message: 'Texto não pode virar comando no PowerShell.'
+    pattern-regex: (?i)\b(Invoke-Expression|iex|DownloadString|DownloadFile|EncodedCommand)\b
+    paths: { include: ['*.ps1'] }
