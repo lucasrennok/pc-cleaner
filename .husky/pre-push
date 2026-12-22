@@ -1,0 +1,3 @@
+#!/bin/sh
+# Mais completo: tipos, regras, formatação, testes e dependências.
+npm run verificar && npm audit --audit-level=high

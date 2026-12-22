@@ -1,0 +1,9 @@
+#!/bin/sh
+# Rápido: só nos arquivos que entram no commit.
+npx --no-install lint-staged
+# O gitleaks é opcional aqui. Sem ele, a pipeline confere do mesmo jeito.
+if command -v gitleaks >/dev/null 2>&1; then
+	gitleaks git --staged --redact --no-banner
+else
+	echo "gitleaks não instalado: os segredos só serão procurados na pipeline. Para instalar: winget install Gitleaks.Gitleaks"
+fi
