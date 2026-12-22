@@ -259,7 +259,8 @@ test('isca: acha a palavra gravada de vários jeitos, e só em arquivos mudados 
 	escrever('nada', pastas.local, 'x.txt');
 	escrever(p, pastas.dados, 'do-app.txt');
 	escrever(p, pastas.roaming, 'Microsoft', 'InputPersonalization', 'a.dat');
-	fs.symlinkSync(log, path.join(pastas.local, 'atalho'));
+	// Atalho de pasta, porque o de arquivo só pode ser criado por administradores no Windows.
+	fs.symlinkSync(path.dirname(log), path.join(pastas.local, 'atalho'), 'junction');
 	const r = procurarIsca({ palavra: p, desde: Date.now() - 60_000, pastas: [pastas.local, pastas.roaming], fora: [pastas.dados] });
 	assert.deepEqual(r.achados.sort(), [utf16, log].sort());
 	assert.equal(r.terminou, true);
