@@ -1,0 +1,6 @@
+node_modules
+dist
+instalador
+package-lock.json
+relatorios
+.stryker-tmp

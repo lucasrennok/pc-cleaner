@@ -1,0 +1,123 @@
+{
+	"name": "pc-cleaner",
+	"version": "0.5.0",
+	"private": true,
+	"description": "App de Windows para limpar com backup, liberar recursos para jogos, acompanhar temperaturas, guardar senhas e cuidar da segurança.",
+	"author": "lucasrennok",
+	"license": "MIT",
+	"type": "module",
+	"main": "dist/main.mjs",
+	"scripts": {
+		"start": "npm run construir && electron .",
+		"demo": "npm run construir && electron . --demo",
+		"dev": "node construir.mjs --observar",
+		"construir": "node construir.mjs",
+		"verificar": "tsc && eslint . && prettier --check . && npm test",
+		"lint": "eslint .",
+		"formatar": "prettier --write .",
+		"test": "node --test \"testes/*.test.*\"",
+		"test:scripts": "node --test testes/scripts/scripts.test.ts",
+		"test:caos": "node --test testes/caos/caos.test.ts",
+		"test:telas": "node --test testes/telas/telas.test.ts",
+		"test:mutacao": "stryker run",
+		"test:windows": "node --test testes/windows/windows.test.ts",
+		"analisar": "bash ferramentas/analisar.sh",
+		"instalador": "npm run construir && electron-builder --win --publish never",
+		"prepare": "husky"
+	},
+	"engines": {
+		"node": ">=22.18"
+	},
+	"devDependencies": {
+		"@commitlint/cli": "^21.3.0",
+		"@commitlint/config-conventional": "^21.3.0",
+		"@eslint/js": "^10.0.1",
+		"@fontsource-variable/schibsted-grotesk": "^5.3.1",
+		"@stryker-mutator/core": "^10.2.0",
+		"@stryker-mutator/tap-runner": "^10.2.0",
+		"@types/node": "^26.6.12",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"electron": "^45.8.2",
+		"electron-builder": "^26.18.0",
+		"esbuild": "^0.28.2",
+		"eslint": "^10.17.0",
+		"eslint-plugin-no-unsanitized": "^4.1.5",
+		"eslint-plugin-react-hooks": "^7.1.1",
+		"eslint-plugin-security": "^4.2.1",
+		"fast-check": "^5.0.1",
+		"husky": "^9.1.7",
+		"lint-staged": "^17.7.1",
+		"lucide-react": "^1.95.0",
+		"playwright-core": "^1.66.1",
+		"prettier": "^3.10.3",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"typescript": "~6.0",
+		"typescript-eslint": "^8.77.0"
+	},
+	"build": {
+		"appId": "io.github.lucasrennok.pc-cleaner",
+		"productName": "PC Cleaner",
+		"files": [
+			"dist/**",
+			"recursos/icone.png",
+			"recursos/icone-novo.png",
+			"recursos/ponto.png",
+			"package.json"
+		],
+		"asarUnpack": [
+			"dist/trabalhador.cjs"
+		],
+		"extraResources": [
+			{
+				"from": "src/ps",
+				"to": "ps"
+			}
+		],
+		"directories": {
+			"output": "instalador",
+			"buildResources": "recursos"
+		},
+		"publish": null,
+		"win": {
+			"target": [
+				"nsis"
+			],
+			"icon": "recursos/icone.png"
+		},
+		"nsis": {
+			"oneClick": false,
+			"allowToChangeInstallationDirectory": true,
+			"artifactName": "PC-Cleaner-Instalador-${version}.${ext}",
+			"perMachine": true
+		},
+		"electronFuses": {
+			"runAsNode": false,
+			"enableNodeOptionsEnvironmentVariable": false,
+			"enableNodeCliInspectArguments": false,
+			"enableEmbeddedAsarIntegrityValidation": true,
+			"onlyLoadAppFromAsar": true,
+			"enableCookieEncryption": true
+		}
+	},
+	"overrides": {
+		"minimatch@>=7": "^11.0.8",
+		"plist": "^5.0.1",
+		"qs": "^6.16.1",
+		"semver@7": "^7.8.6",
+		"tar": "^8.0.2",
+		"glob@>=13": "^14.0.6"
+	},
+	"lint-staged": {
+		"*.{ts,tsx,mjs}": [
+			"eslint --fix",
+			"prettier --write"
+		],
+		"*.{json,yml,yaml,md,css,html}": "prettier --write"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/lucasrennok/pc-cleaner.git"
+	}
+}

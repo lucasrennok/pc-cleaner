@@ -1,0 +1,15 @@
+node_modules/
+dist/
+instalador/
+
+# Dados do PC de quem usa: nunca vão para o repositório
+*.txt
+*.reg
+*.wfw
+*.cofre
+relatorio-*.html
+backup*/
+
+relatorios/
+.stryker-tmp/
+reports/
