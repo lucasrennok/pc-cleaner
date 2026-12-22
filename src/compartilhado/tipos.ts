@@ -153,6 +153,8 @@ export interface Excecao {
 	codigo: string;
 	motivos: string[];
 	quando: number;
+	/** Por que a pessoa confia. */
+	nota: string;
 }
 
 /** Programa que usou a câmera ou o microfone. */
@@ -168,15 +170,37 @@ export interface Espiao {
 	id: string;
 	tipo: 'controle' | 'vigilancia' | 'mineracao' | 'teclado' | 'senha';
 	nivel: 'atencao' | 'perigo';
+	/** 'conhecido' tem uso legítimo; 'suspeita' vale pesquisar; 'forte' é típico de invasor. */
+	certeza: 'conhecido' | 'suspeita' | 'forte';
+	/** Dono da assinatura digital, se ela vale. */
+	assinante: string;
 	nome: string;
 	caminho: string;
 	aberto: boolean;
 	texto: string;
 }
 
+/** Item que a pessoa disse conhecer, com a anotação dela. */
+export interface EspiaoAceito extends Pick<Espiao, 'id' | 'nome' | 'caminho' | 'assinante' | 'certeza'> {
+	codigo: string;
+	nota: string;
+	quando: number;
+}
+
+/** Resultado do teste em que a pessoa digita uma palavra sorteada e o app procura quem gravou. */
+export interface ResultadoIsca {
+	achados: string[];
+	lidos: number;
+	/** Falso quando o tempo acabou antes de olhar tudo. */
+	terminou: boolean;
+}
+
 export interface AnalisePrivacidade {
+	/** Olhou também dentro dos programas abertos. */
+	completo: boolean;
 	usos: UsoDeSensor[];
 	itens: Espiao[];
+	aceitos: EspiaoAceito[];
 }
 
 /** Um endereço que o app barrou, agora ou nos últimos 30 dias. */
@@ -250,10 +274,43 @@ export interface RegraFirewall {
 
 export type AcaoRegra = 'ligar' | 'desligar' | 'apagar' | 'privada' | 'todas';
 
+/** Programa sem internet por causa de uma regra do app. */
+export interface ProgramaCortado {
+	id: string;
+	programa: string;
+	caminho: string;
+}
+
 export interface OrigemBloqueada {
 	ip: string;
 	tentativas: number;
+	/** Quantas portas diferentes tentou de verdade. Respostas atrasadas e avisos da rede não contam. */
 	portas: number;
+	primeira: number | null;
+	ultima: number | null;
+	/** Veio da rede de casa, e não da internet. */
+	local: boolean;
+	/** O endereço certo, quando ele chegou escrito ao contrário. */
+	invertido: string | null;
+	parece: string;
+	nivel: 'normal' | 'atencao' | 'perigo';
+	tipos: { texto: string; vezes: number }[];
+	alvos: { protocolo: string; porta: number | null; vezes: number }[];
+}
+
+/** O que dá para descobrir de quem foi barrado. Texto vazio quando não deu. */
+export interface IdentidadeOrigem {
+	ip: string;
+	papel: 'roteador' | 'este' | 'aparelho' | 'internet';
+	nomes: string[];
+	mac: string;
+	macInventado: boolean;
+	fabricante: string;
+	modelo: string;
+	responde: boolean;
+	/** Empresa dona do endereço, para os da internet. */
+	dono: string;
+	pais: string;
 }
 
 export interface AnaliseFirewall {
@@ -306,6 +363,7 @@ export interface AnaliseRede {
 	adaptador: string;
 	dns: string[];
 	programas: ProgramaNaRede[];
+	cortados: ProgramaCortado[];
 	trafego: { recebido: number; enviado: number; pacotes: number } | null;
 	ataque: Ataque | null;
 	/** Nenhuma conexão de fora entra, mesmo as liberadas por regras. */
@@ -448,6 +506,13 @@ export interface ResultadoImportacao {
 	invalidas: number;
 }
 
+export type ResultadoCopia =
+	/** Não havia senhas aqui, e a cópia virou o arquivo deste PC. */
+	| { situacao: 'adotada'; estado: EstadoCofre }
+	/** A cópia tem outra senha mestra. */
+	| { situacao: 'senha'; arquivo: string }
+	| { situacao: 'junta'; arquivo: string; iguais: number; importadas: number; comOutraSenha: number };
+
 export interface SenhaNova {
 	id?: string;
 	nome: string;
@@ -506,7 +571,20 @@ export interface Dica {
 	tom: 'atencao' | 'info';
 }
 
+export interface PlanoDeEnergia {
+	atual: string;
+	/** Posição do controle de energia do Windows, se não estiver no meio. */
+	deslizante: string;
+	naTomada: boolean;
+	/** Null quando já está no melhor para jogos. */
+	recomendado: string | null;
+	texto: string;
+	/** O app consegue trocar por aqui. */
+	mudar: boolean;
+}
+
 export interface AnaliseOtimizacao {
+	energia: PlanoDeEnergia | null;
 	ajustes: Ajuste[];
 	programas: ProgramaPesado[];
 	dicas: Dica[];
@@ -562,7 +640,7 @@ export interface VersaoNova {
 	temInstalador: boolean;
 }
 
-export type SiteOficial = 'nvidia' | 'intel' | 'amd' | 'realtek' | 'directx' | 'visualc' | 'afterburner';
+export type SiteOficial = 'nvidia' | 'intel' | 'amd' | 'realtek' | 'directx' | 'visualc' | 'afterburner' | 'gigabyte';
 
 export interface Componente {
 	id: string;
@@ -604,6 +682,8 @@ export interface LeituraPlaca {
 	limiteFabrica: number | null;
 }
 
+export type ControleVentoinha = 'clevo' | 'nvidia' | 'asus' | 'dell' | 'lenovo' | 'hp' | 'acer';
+
 export interface FonteLeitura {
 	nome: string;
 	ok: boolean;
@@ -616,7 +696,11 @@ export interface Leitura {
 	processador: { temp: number | null; fonte: string; uso: number };
 	ventoinhas: { nome: string; porcento: number | null; rpm: number | null }[];
 	/** Quem aceita comandos de ventoinha neste PC. */
-	controle: 'clevo' | 'nvidia' | null;
+	controle: ControleVentoinha | null;
+	/** Alguns notebooks só deixam ligar tudo no máximo. */
+	ajusteVentoinha: 'percentual' | 'maximo' | null;
+	/** Por que não dá para controlar a ventoinha, e o que fazer. */
+	semControle: { texto: string; suporteGigabyte: boolean } | null;
 	/** De onde vêm as leituras, e por que uma fonte não respondeu. */
 	fontes?: FonteLeitura[];
 	erro: string | null;
@@ -724,6 +808,8 @@ export interface Config {
 	ficarNaBandeja: boolean;
 	/** Pergunta ao GitHub se há versão nova do app. */
 	procurarVersoes: boolean;
+	/** Onde o app abre as páginas. */
+	navegador: 'padrao' | 'edge';
 	/** Fica ao lado do relógio e faz as verificações abaixo de tempos em tempos. */
 	vigia: boolean;
 	ritmo: Ritmo;
@@ -753,6 +839,7 @@ export const CONFIG_PADRAO: Config = {
 	mostrarProtegidos: false,
 	ficarNaBandeja: true,
 	procurarVersoes: true,
+	navegador: 'padrao',
 	vigia: false,
 	ritmo: 'normal',
 	vigiar: {
@@ -799,7 +886,10 @@ export interface Api {
 	analisarProgramas(): Promise<Programa[]>;
 	desinstalar(ids: string[]): Promise<Resultado>;
 	analisarInicializacao(): Promise<ItemInicializacao[]>;
-	desativarInicializacao(ids: string[]): Promise<Resultado>;
+	/** Liga ou desliga sem tirar da lista, como o Gerenciador de Tarefas. */
+	mudarInicializacao(ids: string[], ativar: boolean): Promise<Resultado>;
+	/** Tira o registro da inicialização, com backup. */
+	removerInicializacao(ids: string[]): Promise<Resultado>;
 	analisarRegistro(): Promise<ItemRegistro[]>;
 	limparRegistro(ids: string[]): Promise<Resultado>;
 	analisarSeguranca(): Promise<ItemSeguranca[]>;
@@ -813,10 +903,17 @@ export interface Api {
 	/** Abre a página do VirusTotal com o código do arquivo. O arquivo não é enviado. */
 	consultarArquivo(id: string): Promise<void>;
 	/** Marca como falso positivo o conteúdo exato de cada arquivo. */
-	confiarEmArquivos(ids: string[]): Promise<Resultado>;
+	confiarEmArquivos(ids: string[], nota: string): Promise<Resultado>;
 	excecoes(): Promise<Excecao[]>;
 	tirarExcecao(caminho: string): Promise<void>;
 	analisarPrivacidade(): Promise<AnalisePrivacidade>;
+	aceitarEspiao(id: string, nota: string): Promise<void>;
+	tirarEspiaoAceito(id: string): Promise<void>;
+	/** Abre uma busca com o nome do item, ou a página do VirusTotal com o código do arquivo. */
+	pesquisarEspiao(id: string, onde: 'busca' | 'virustotal'): Promise<void>;
+	/** Sorteia a palavra que a pessoa vai digitar. */
+	comecarIsca(): Promise<string>;
+	conferirIsca(): Promise<ResultadoIsca>;
 	abrirPrivacidade(sensor: 'camera' | 'microfone'): Promise<void>;
 	analisarFirewall(): Promise<AnaliseFirewall>;
 	mudarRegras(ids: string[], acao: AcaoRegra): Promise<Resultado>;
@@ -824,12 +921,15 @@ export interface Api {
 	mudarPerfil(perfil: string, ligar: boolean): Promise<Resultado>;
 	abrirFirewallWindows(): Promise<void>;
 	bloqueados(): Promise<Bloqueado[]>;
+	/** Descobre nome, MAC, fabricante e dono de quem apareceu na última análise do firewall. */
+	identificarOrigens(): Promise<IdentidadeOrigem[]>;
 	liberarIp(ip: string, confiar: boolean): Promise<Resultado>;
 	esquecerBloqueado(ip: string): Promise<void>;
 	registrarBloqueios(ligar: boolean): Promise<Resultado>;
 	analisarRede(): Promise<AnaliseRede>;
 	medirRede(): Promise<MedidaRede>;
 	cortarInternet(id: string): Promise<Resultado>;
+	voltarInternet(id: string): Promise<Resultado>;
 	/** Barra toda conexão vinda de fora, até a pessoa desligar. */
 	blindar(ligar: boolean): Promise<Resultado>;
 	bloquearIp(ip: string): Promise<Resultado>;
@@ -886,7 +986,11 @@ export interface Api {
 	esquecerEmail(email: string): Promise<void>;
 	/** Devolve null quando a pessoa cancela. */
 	salvarCopiaCofre(): Promise<string | null>;
-	usarCopiaCofre(): Promise<EstadoCofre | null>;
+	usarCopiaCofre(): Promise<ResultadoCopia | null>;
+	/** Quando a cópia escolhida tem outra senha mestra. */
+	juntarCopiaCofre(senha: string): Promise<ResultadoCopia>;
+	/** Esconde a janela das capturas só enquanto há senhas à vista. */
+	senhasNaTela(oque: 'aba' | 'codigo', sim: boolean): Promise<void>;
 	analisarOtimizacao(): Promise<AnaliseOtimizacao>;
 	mudarAjuste(id: string, acao: 'aplicar' | 'voltar'): Promise<Resultado>;
 	ajusteNoJogo(id: string, ligar: boolean): Promise<void>;

@@ -19,6 +19,7 @@ import type {
 	Extensao,
 	FichaHardware,
 	Guia,
+	IdentidadeOrigem,
 	ItemInicializacao,
 	ItemLimpeza,
 	ItemRegistro,
@@ -52,6 +53,7 @@ export interface Dados {
 	privacidade: AnalisePrivacidade;
 	excecoes: Excecao[];
 	bloqueados: Bloqueado[];
+	origens: IdentidadeOrigem[];
 	problemas: Problema[];
 	backups: Backup[];
 }
@@ -78,6 +80,7 @@ const BUSCAR: { [K in Chave]: () => Promise<Dados[K]> } = {
 	privacidade: () => api.analisarPrivacidade(),
 	excecoes: () => api.excecoes(),
 	bloqueados: () => api.bloqueados(),
+	origens: () => api.identificarOrigens(),
 	problemas: () => api.analisarProblemas(),
 	backups: () => api.backups(),
 };
