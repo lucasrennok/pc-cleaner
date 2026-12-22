@@ -1,0 +1,181 @@
+import type { Ajuste } from '../compartilhado/tipos.ts';
+
+// Ajustes do Windows que mudam o desempenho em jogos. Cada mudança é uma lista de operações, e desfazer é
+// outra lista igual, montada com os valores que estavam antes.
+
+export type Op =
+	| { tipo: 'valor'; chave: string; nome: string; valor: number | null }
+	| { tipo: 'servico'; nome: string; inicio: string | null; rodar: boolean }
+	| { tipo: 'plano'; guid: string };
+
+export interface EstadoWindows {
+	valores: { chave: string; nome: string; valor: number | null }[];
+	servicos: { nome: string; estado: { inicio: string; rodando: boolean } | null }[];
+	plano: string;
+	planos: string[];
+}
+
+interface Definicao extends Pick<Ajuste, 'id' | 'nome' | 'explicacao' | 'precisaAdmin'> {
+	valores?: {
+		chave: string;
+		nome: string;
+		valor: number;
+		/** Como o Windows entende quando o valor não existe. */ ausente: number | null;
+	}[];
+	servico?: string;
+	plano?: true;
+	reiniciar?: true;
+	soNoJogo?: true;
+	/** Só mostra se o Windows já tiver o valor, sinal de que a peça aceita. */
+	soSeExiste?: true;
+}
+
+const CV = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion';
+export const ALTO_DESEMPENHO = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c';
+const DESEMPENHO_MAXIMO = 'e9a42b02-d5df-448d-aa00-03f14749eb61';
+
+export const DEFINICOES: Definicao[] = [
+	{
+		id: 'gravacao',
+		nome: 'Desligar a gravação do Xbox em segundo plano',
+		explicacao:
+			'O Xbox Game Bar pode ficar gravando a tela o tempo todo para guardar os últimos momentos. Costuma ser o que mais tira FPS.',
+		precisaAdmin: false,
+		valores: [
+			{ chave: `${CV}\\GameDVR`, nome: 'HistoricalCaptureEnabled', valor: 0, ausente: 0 },
+			{ chave: `${CV}\\GameDVR`, nome: 'AppCaptureEnabled', valor: 0, ausente: 1 },
+			{ chave: 'HKCU:\\System\\GameConfigStore', nome: 'GameDVR_Enabled', valor: 0, ausente: 1 },
+		],
+	},
+	{
+		id: 'modo-windows',
+		nome: 'Ligar o Modo de Jogo do Windows',
+		explicacao: 'Dá prioridade ao jogo e segura as atualizações enquanto você joga.',
+		precisaAdmin: false,
+		valores: [{ chave: 'HKCU:\\Software\\Microsoft\\GameBar', nome: 'AutoGameModeEnabled', valor: 1, ausente: 1 }],
+	},
+	{
+		id: 'energia',
+		nome: 'Usar o plano de energia Alto desempenho',
+		explicacao: 'O processador não espera para acelerar. Gasta mais bateria e esquenta mais, então é melhor só durante os jogos.',
+		precisaAdmin: false,
+		plano: true,
+	},
+	{
+		id: 'segundo-plano',
+		nome: 'Impedir apps da loja em segundo plano',
+		explicacao: 'Vale para apps da Microsoft Store, como Clima e Fotos. Alguns deixam de mostrar notificações.',
+		precisaAdmin: false,
+		valores: [{ chave: `${CV}\\BackgroundAccessApplications`, nome: 'GlobalUserDisabled', valor: 1, ausente: 0 }],
+	},
+	{
+		id: 'transparencia',
+		nome: 'Desligar as transparências do Windows',
+		explicacao: 'Alivia um pouco a placa de vídeo. Faz mais diferença em placas integradas.',
+		precisaAdmin: false,
+		valores: [{ chave: `${CV}\\Themes\\Personalize`, nome: 'EnableTransparency', valor: 0, ausente: 1 }],
+	},
+	{
+		id: 'agendamento-gpu',
+		nome: 'Ligar o agendamento de GPU por hardware',
+		explicacao:
+			'A placa organiza a própria fila. Pode melhorar o FPS e é exigido pela geração de quadros do DLSS. Se um jogo travar, volte como era.',
+		precisaAdmin: true,
+		reiniciar: true,
+		soSeExiste: true,
+		valores: [{ chave: 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers', nome: 'HwSchMode', valor: 2, ausente: 1 }],
+	},
+	{
+		id: 'servico-telemetria',
+		nome: 'Desligar a telemetria do Windows',
+		explicacao: 'Serviço que envia dados de uso para a Microsoft. Nada no PC depende dele.',
+		precisaAdmin: true,
+		servico: 'DiagTrack',
+	},
+	{
+		id: 'servico-busca',
+		nome: 'Pausar a indexação da busca',
+		explicacao: 'Lê arquivos para a busca do Windows ser rápida. Desligada de vez, a busca continua, só que mais lenta.',
+		precisaAdmin: true,
+		servico: 'WSearch',
+	},
+	{
+		id: 'servico-sysmain',
+		nome: 'Pausar o SysMain',
+		explicacao: 'Carrega programas na memória antes de você abrir. Ajuda em HD e quase não faz falta em SSD.',
+		precisaAdmin: true,
+		servico: 'SysMain',
+	},
+	{
+		id: 'servico-update',
+		nome: 'Pausar o Windows Update',
+		explicacao: 'Evita downloads no meio do jogo. Volta sozinho depois, porque desligar de vez deixaria o PC sem correções de segurança.',
+		precisaAdmin: true,
+		servico: 'wuauserv',
+		soNoJogo: true,
+	},
+];
+
+export const definicao = (id: string) => {
+	const d = DEFINICOES.find((x) => x.id === id);
+	if (!d) throw new Error('Ajuste desconhecido');
+	return d;
+};
+
+/** O que precisa ser lido do Windows. */
+export const paraLer = {
+	valores: DEFINICOES.flatMap((d) => (d.valores ?? []).map(({ chave, nome }) => ({ chave, nome }))),
+	servicos: DEFINICOES.flatMap((d) => (d.servico ? [d.servico] : [])),
+};
+
+const planoRapido = (e: EstadoWindows) => [ALTO_DESEMPENHO, DESEMPENHO_MAXIMO].find((g) => e.planos.includes(g)) ?? null;
+const valorDe = (e: EstadoWindows, chave: string, nome: string) =>
+	e.valores.find((v) => v.chave === chave && v.nome === nome)?.valor ?? null;
+const servicoDe = (e: EstadoWindows, nome: string) => e.servicos.find((s) => s.nome === nome)?.estado ?? null;
+
+export function existe(d: Definicao, e: EstadoWindows): boolean {
+	if (d.plano) return planoRapido(e) !== null;
+	if (d.servico) return servicoDe(e, d.servico) !== null;
+	return !d.soSeExiste || d.valores!.every((v) => valorDe(e, v.chave, v.nome) !== null);
+}
+
+export function estaPronto(d: Definicao, e: EstadoWindows): boolean {
+	if (d.plano) return [ALTO_DESEMPENHO, DESEMPENHO_MAXIMO].includes(e.plano);
+	if (d.servico) {
+		const s = servicoDe(e, d.servico);
+		return !s || !s.rodando;
+	}
+	return d.valores!.every((v) => (valorDe(e, v.chave, v.nome) ?? v.ausente) === v.valor);
+}
+
+/** Durante o jogo os serviços só param. De vez, também deixam de abrir com o Windows. */
+export function operacoes(d: Definicao, e: EstadoWindows, deVez: boolean): Op[] {
+	if (d.plano) return [{ tipo: 'plano', guid: planoRapido(e)! }];
+	if (d.servico) return [{ tipo: 'servico', nome: d.servico, inicio: deVez ? 'Disabled' : null, rodar: false }];
+	return d.valores!.map(({ chave, nome, valor }) => ({ tipo: 'valor', chave, nome, valor }));
+}
+
+export const inverso = (ops: Op[], e: EstadoWindows): Op[] =>
+	ops.map((o) => {
+		if (o.tipo === 'plano') return { tipo: 'plano', guid: e.plano };
+		if (o.tipo === 'valor') return { ...o, valor: valorDe(e, o.chave, o.nome) };
+		const s = servicoDe(e, o.nome);
+		return { tipo: 'servico', nome: o.nome, inicio: o.inicio ? (s?.inicio ?? 'Manual') : null, rodar: s?.rodando ?? false };
+	});
+
+/** O que foi guardado em arquivo só é refeito se for uma das mudanças daqui. */
+export function opValida(o: unknown): o is Op {
+	const x = (o ?? {}) as Record<string, unknown>;
+	if (x.tipo === 'plano') return typeof x.guid === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(x.guid);
+	if (x.tipo === 'servico')
+		return (
+			paraLer.servicos.includes(x.nome as string) &&
+			(x.inicio === null || ['Automatic', 'Manual', 'Disabled'].includes(x.inicio as string)) &&
+			typeof x.rodar === 'boolean'
+		);
+	return (
+		x.tipo === 'valor' &&
+		paraLer.valores.some((v) => v.chave === x.chave && v.nome === x.nome) &&
+		(x.valor === null || Number.isInteger(x.valor))
+	);
+}
