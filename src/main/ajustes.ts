@@ -1,4 +1,4 @@
-import type { Ajuste } from '../compartilhado/tipos.ts';
+import type { Ajuste, PlanoDeEnergia } from '../compartilhado/tipos.ts';
 
 // Ajustes do Windows que mudam o desempenho em jogos. Cada mudança é uma lista de operações, e desfazer é
 // outra lista igual, montada com os valores que estavam antes.
@@ -13,6 +13,10 @@ export interface EstadoWindows {
 	servicos: { nome: string; estado: { inicio: string; rodando: boolean } | null }[];
 	plano: string;
 	planos: string[];
+	nomes?: { guid: string; nome: string }[];
+	/** Controle deslizante de energia do Windows. Vazio quando está no meio, em "Equilibrado". */
+	sobreposicao?: string;
+	naTomada?: boolean;
 }
 
 interface Definicao extends Pick<Ajuste, 'id' | 'nome' | 'explicacao' | 'precisaAdmin'> {
@@ -115,6 +119,56 @@ export const DEFINICOES: Definicao[] = [
 		soNoJogo: true,
 	},
 ];
+
+const EQUILIBRADO = '381b4222-f694-41f0-9685-ff5bb260df2e';
+const ECONOMIA = 'a1841308-3541-4fab-bc81-f71556f20b4a';
+const PLANOS: Record<string, string> = {
+	[EQUILIBRADO]: 'Equilibrado',
+	[ALTO_DESEMPENHO]: 'Alto desempenho',
+	[DESEMPENHO_MAXIMO]: 'Desempenho máximo',
+	[ECONOMIA]: 'Economia de energia',
+};
+const DESLIZANTE: Record<string, string> = {
+	'961cc777-2547-4f9d-8174-7d86181b8a7a': 'Melhor eficiência de energia',
+	'3af9b8d9-7c97-431d-ad78-34a8bfea439f': 'Mais desempenho',
+	'ded574b5-45a0-4f42-8737-46345c09c238': 'Melhor desempenho',
+};
+
+/** Qual plano está valendo e qual vale mais a pena para jogar. */
+export function avaliarEnergia(e: EstadoWindows): PlanoDeEnergia | null {
+	const guid = e.plano.toLowerCase();
+	if (!guid) return null;
+	const atual = PLANOS[guid] ?? e.nomes?.find((n) => n.guid.toLowerCase() === guid)?.nome ?? 'Personalizado';
+	const rapido = planoRapido(e);
+	const jaRapido =
+		guid === ALTO_DESEMPENHO || guid === DESEMPENHO_MAXIMO || /alto desempenho|desempenho m[aá]ximo|high performance|ultimate/i.test(atual);
+	const deslizante = DESLIZANTE[(e.sobreposicao ?? '').toLowerCase()] ?? '';
+	const base = { atual, deslizante, naTomada: e.naTomada !== false };
+	if (jaRapido)
+		return {
+			...base,
+			recomendado: null,
+			texto:
+				'É o melhor para FPS. Também esquenta e gasta mais quando você não está jogando, então dá para voltar ao Equilibrado e deixar o modo jogo ligar este sozinho.',
+			mudar: false,
+		};
+	if (rapido)
+		return {
+			...base,
+			recomendado: PLANOS[rapido]!,
+			texto: `Para jogar, prefira ${PLANOS[rapido]}: o processador não espera para acelerar, e os FPS mínimos melhoram. Use na tomada. Para o resto do dia, ${guid === ECONOMIA ? 'o Equilibrado' : 'o plano de agora'} esquenta menos.`,
+			mudar: true,
+		};
+	return {
+		...base,
+		recomendado: deslizante === 'Melhor desempenho' ? null : 'Melhor desempenho',
+		texto:
+			deslizante === 'Melhor desempenho'
+				? 'O controle de energia do Windows já está no máximo, que é o melhor para FPS neste PC.'
+				: 'Este PC não tem o plano Alto desempenho. Para jogar, clique no ícone da bateria e leve o controle até "Melhor desempenho", à direita. No Windows 11, fica em Configurações, Sistema, Energia e bateria, Modo de energia.',
+		mudar: false,
+	};
+}
 
 export const definicao = (id: string) => {
 	const d = DEFINICOES.find((x) => x.id === id);

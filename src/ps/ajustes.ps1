@@ -9,10 +9,16 @@ function Ler-Servico($n) {
     return [pscustomobject]@{ inicio = [string]$s.StartType; rodando = [string]$s.Status -eq 'Running' }
 }
 if ($e.acao -eq 'ler') {
+    # BatteryStatus 1 = usando a bateria
+    $naTomada = -not @(Get-CimInstance Win32_Battery | Where-Object { $_.BatteryStatus -eq 1 }).Count
     $guid = '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
     Gravar-Saida $Saida ([pscustomobject]@{
         valores = @(foreach ($v in @($e.valores)) { [pscustomobject]@{ chave = $v.chave; nome = $v.nome; valor = (Get-ItemProperty -LiteralPath $v.chave -Name $v.nome).($v.nome) } })
         servicos = @(foreach ($n in @($e.servicos)) { [pscustomobject]@{ nome = $n; estado = (Ler-Servico $n) } })
+        # O controle deslizante de energia do Windows, que fica por cima do plano
+        sobreposicao = [string](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes').$(if ($naTomada) { 'ActiveOverlayAcPowerScheme' } else { 'ActiveOverlayDcPowerScheme' })
+        naTomada = $naTomada
+        nomes = @(foreach ($l in @(& $powercfg /list)) { if ($l -match "($guid)\s*\((.+)\)") { [pscustomobject]@{ guid = $Matches[1]; nome = $Matches[3] } } })
         plano = [regex]::Match((& $powercfg /getactivescheme), $guid).Value
         planos = @([regex]::Matches((& $powercfg /list | Out-String), $guid) | ForEach-Object { $_.Value })
     })

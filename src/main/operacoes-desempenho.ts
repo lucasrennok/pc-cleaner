@@ -15,6 +15,7 @@ import type {
 	SiteOficial,
 } from '../compartilhado/tipos.ts';
 import {
+	avaliarEnergia,
 	DEFINICOES,
 	definicao,
 	estaPronto,
@@ -65,7 +66,7 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 
 	const lerWindows = async (): Promise<EstadoWindows> => {
 		const e = await script<EstadoWindows>('ajustes', { acao: 'ler', ...paraLer });
-		return { ...e, valores: lista(e.valores), servicos: lista(e.servicos), planos: lista(e.planos) };
+		return { ...e, valores: lista(e.valores), servicos: lista(e.servicos), planos: lista(e.planos), nomes: lista(e.nomes) };
 	};
 	const aplicar = async (ops: Op[]) => lista(await script<{ ok: boolean; erro: string | null }[]>('ajustes', { acao: 'aplicar', ops }));
 	const programas = async (acao: string, caminhos: string[]) =>
@@ -175,6 +176,7 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 		const noJogo = jogo.preferencias().ajustes;
 		const jogos = jogo.preferencias().jogos;
 		return {
+			energia: avaliarEnergia(w),
 			ajustes: DEFINICOES.filter((d) => existe(d, w)).map((d): Ajuste => ({
 				id: d.id,
 				nome: d.nome,
