@@ -1,0 +1,13 @@
+const UNIDADES = ['B', 'KB', 'MB', 'GB', 'TB'];
+
+export function tamanho(bytes: number): string {
+	let valor = bytes;
+	let u = 0;
+	while (valor >= 1024 && u < UNIDADES.length - 1) {
+		valor /= 1024;
+		u++;
+	}
+	return `${valor.toLocaleString('pt-BR', { maximumFractionDigits: valor < 10 && u > 1 ? 1 : 0 })} ${UNIDADES[u]}`;
+}
+
+export const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
