@@ -1,0 +1,313 @@
+import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { EstadoCofre, OpcoesSenha, Senha, SenhaNova } from '../compartilhado/tipos.ts';
+import { pastas } from './caminhos.ts';
+import { gravarInteiro } from './guardar.ts';
+import { chaveDaConta, chaveSemSenha, type ContaImportada } from './importar-senhas.ts';
+
+// As senhas ficam cifradas com AES-256-GCM por uma chave aleatória. Essa chave também fica cifrada, por outra
+// que o scrypt calcula a partir da senha mestra. Trocar a senha mestra troca só o segundo cadeado.
+// A senha mestra nunca é gravada, e não existe outro jeito de abrir.
+
+interface Caixa {
+	iv: string;
+	marca: string;
+	dados: string;
+}
+interface Arquivo {
+	versao: 1;
+	gerada: boolean;
+	scrypt: { sal: string; N: number; r: number; p: number };
+	chave: Caixa;
+	itens: Caixa;
+}
+interface Item extends Omit<Required<SenhaNova>, 'senha'> {
+	senha: string;
+	mudadaEm: number;
+	vazada?: number | null;
+}
+
+/** 128 MB de memória por tentativa: não pesa para quem sabe a senha e atrapalha muito quem tenta adivinhar. */
+const FORCA = { N: 2 ** 17, r: 8, p: 1 };
+/** Sem I, L, O e U, que confundem no papel. */
+const LETRAS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const MINIMO = 12;
+
+const b64 = (b: Buffer) => b.toString('base64');
+const deB64 = (s: string) => Buffer.from(s, 'base64');
+
+function fechar(chave: Buffer, dados: Buffer, uso: string): Caixa {
+	const iv = randomBytes(12);
+	const c = createCipheriv('aes-256-gcm', chave, iv);
+	// O uso entra na conta para uma caixa não poder ser trocada pela outra.
+	c.setAAD(Buffer.from(uso));
+	const cifrado = Buffer.concat([c.update(dados), c.final()]);
+	return { iv: b64(iv), marca: b64(c.getAuthTag()), dados: b64(cifrado) };
+}
+
+function abrir(chave: Buffer, caixa: Caixa, uso: string): Buffer {
+	const d = createDecipheriv('aes-256-gcm', chave, deB64(caixa.iv), { authTagLength: 16 });
+	d.setAAD(Buffer.from(uso));
+	d.setAuthTag(deB64(caixa.marca));
+	return Buffer.concat([d.update(deB64(caixa.dados)), d.final()]);
+}
+
+const derivar = (senha: string, s: Arquivo['scrypt']) =>
+	new Promise<Buffer>((ok, falha) =>
+		scrypt(senha.normalize('NFKC'), deB64(s.sal), 32, { N: s.N, r: s.r, p: s.p, maxmem: 256 * s.N * s.r }, (e, k) =>
+			e ? falha(e) : ok(k),
+		),
+	);
+
+/** 25 letras de 32 possíveis: 125 bits de acaso, em blocos fáceis de copiar no papel. */
+export function criarCodigo(): string {
+	const letras = Array.from({ length: 25 }, () => LETRAS[randomInt(LETRAS.length)]).join('');
+	return letras.match(/.{5}/g)!.join('-');
+}
+
+/** Aceita o código em minúsculas, com ou sem traços. Uma senha escolhida pela pessoa fica como foi digitada. */
+export function arrumar(senha: string): string {
+	const limpa = senha.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+	return limpa.length === 25 && [...limpa].every((c) => LETRAS.includes(c)) ? limpa.match(/.{5}/g)!.join('-') : senha;
+}
+
+export function gerarSenha({ tamanho, numeros, simbolos }: OpcoesSenha): string {
+	const n = Math.min(64, Math.max(8, Math.round(Number(tamanho)) || 20));
+	const grupos = [
+		'abcdefghijkmnopqrstuvwxyz',
+		'ABCDEFGHJKLMNPQRSTUVWXYZ',
+		...(numeros ? ['23456789'] : []),
+		...(simbolos ? ['!@#$%&*-_=+?'] : []),
+	];
+	const todos = grupos.join('');
+	const sortear = (de: string) => de[randomInt(de.length)]!;
+	// Uma de cada grupo, porque muitos sites exigem, e depois embaralha.
+	const s = [...grupos.map(sortear), ...Array.from({ length: n - grupos.length }, () => sortear(todos))];
+	for (let i = s.length - 1; i > 0; i--) {
+		const j = randomInt(i + 1);
+		[s[i], s[j]] = [s[j]!, s[i]!];
+	}
+	return s.join('');
+}
+
+export function ehFraca(senha: string): boolean {
+	const tipos = [/[a-z]/, /[A-Z]/, /\d/, /[^a-zA-Z\d]/].filter((r) => r.test(senha)).length;
+	const diferentes = new Set(senha.toLowerCase()).size;
+	return senha.length < 10 || diferentes < 6 || (tipos < 3 && senha.length < 16) || /^(.)\1+$|1234|qwert|senha|password|abcd/i.test(senha);
+}
+
+const texto = (v: unknown, limite: number) => (typeof v === 'string' ? v : '').slice(0, limite);
+const ehCaixa = (c: unknown): c is Caixa =>
+	typeof c === 'object' && c !== null && ['iv', 'marca', 'dados'].every((k) => typeof (c as Record<string, unknown>)[k] === 'string');
+
+function conferirArquivo(bruto: unknown): Arquivo {
+	const a = bruto as Arquivo;
+	const s = a?.scrypt;
+	// Limita os números para um arquivo mexido não enfraquecer a conta nem travar o PC.
+	if (
+		a?.versao !== 1 ||
+		!ehCaixa(a.chave) ||
+		!ehCaixa(a.itens) ||
+		typeof s?.sal !== 'string' ||
+		s.N < 2 ** 15 ||
+		s.N > 2 ** 20 ||
+		s.r !== 8 ||
+		s.p !== 1
+	)
+		throw new Error('O arquivo não é uma cópia de senhas do PC Cleaner');
+	return a;
+}
+
+export function criarCofre(minutosTrancar: () => number, agora: () => number = Date.now, forca = FORCA) {
+	const arquivo = () => path.join(pastas.dados, 'senhas.cofre');
+	let aberto: { chave: Buffer; itens: Item[] } | null = null;
+	let codigo: string | null = null;
+	let ultimoUso = 0;
+	let erros = 0;
+	let esperarAte = 0;
+	let tentando = false;
+
+	const existe = () => fs.existsSync(arquivo());
+	const ler = () => conferirArquivo(JSON.parse(fs.readFileSync(arquivo(), 'utf8')));
+
+	function trancar() {
+		aberto?.chave.fill(0);
+		aberto = null;
+	}
+	const estaAberto = () => {
+		if (aberto && agora() - ultimoUso > minutosTrancar() * 60_000) trancar();
+		return aberto !== null;
+	};
+	/** Toda operação com senhas passa por aqui: tranca sozinho por falta de uso e renova o prazo. */
+	function exigir() {
+		if (!estaAberto()) throw new Error('As senhas estão trancadas. Digite a senha mestra.');
+		ultimoUso = agora();
+		return aberto!;
+	}
+
+	function gravar(a: Arquivo) {
+		if (existe()) fs.copyFileSync(arquivo(), `${arquivo()}.anterior`);
+		gravarInteiro(arquivo(), JSON.stringify(a));
+	}
+	const cifrarItens = (chave: Buffer, itens: Item[]) => fechar(chave, Buffer.from(JSON.stringify(itens)), 'itens');
+	function guardarItens(itens: Item[]) {
+		const c = exigir();
+		gravar({ ...ler(), itens: cifrarItens(c.chave, itens) });
+		c.itens = itens;
+	}
+	async function cadeado(senha: string, chave: Buffer) {
+		const s = { sal: b64(randomBytes(32)), ...forca };
+		return { scrypt: s, chave: fechar(await derivar(senha, s), chave, 'chave') };
+	}
+
+	const estado = (): EstadoCofre => ({
+		novo: !existe(),
+		aberto: estaAberto(),
+		gerada: existe() && ler().gerada,
+		espera: Math.max(0, Math.ceil((esperarAte - agora()) / 1000)),
+	});
+	const achar = (id: string) => {
+		const i = exigir().itens.find((x) => x.id === id);
+		if (!i) throw new Error('Essa conta não existe mais');
+		return i;
+	};
+
+	return {
+		estado,
+		trancar,
+		/** Para as partes perigosas do app, que usam a mesma senha. */
+		exigir: () => void exigir(),
+		criar(): string {
+			if (existe()) throw new Error('A senha mestra já existe');
+			return (codigo ??= criarCodigo());
+		},
+		async confirmar(final: string) {
+			if (existe() || !codigo) throw new Error('Peça um código novo');
+			const dado = Buffer.from(arrumar(final.trim()).toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').slice(-5).padEnd(5));
+			if (dado.length !== 5 || !timingSafeEqual(dado, Buffer.from(codigo.slice(-5))))
+				throw new Error('O último bloco não bate com o código. Confira o papel.');
+			const chave = randomBytes(32);
+			gravar({ versao: 1, gerada: true, ...(await cadeado(codigo, chave)), itens: cifrarItens(chave, []) });
+			codigo = null;
+			aberto = { chave, itens: [] };
+			ultimoUso = agora();
+			return estado();
+		},
+		async abrir(senha: string) {
+			if (agora() < esperarAte) throw new Error(`Muitas tentativas. Espere ${Math.ceil((esperarAte - agora()) / 1000)} segundos.`);
+			if (tentando) throw new Error('Ainda conferindo a tentativa anterior');
+			tentando = true;
+			try {
+				const a = ler();
+				const k = await derivar(arrumar(texto(senha, 1000)), a.scrypt);
+				let chave: Buffer;
+				try {
+					chave = abrir(k, a.chave, 'chave');
+				} catch {
+					// A partir do quinto erro, a espera dobra: 30 s, 1 min, 2 min... até 1 hora.
+					if (++erros >= 5) esperarAte = agora() + Math.min(3600, 30 * 2 ** (erros - 5)) * 1000;
+					throw new Error('Senha mestra errada');
+				}
+				aberto = { chave, itens: JSON.parse(abrir(chave, a.itens, 'itens').toString('utf8')) as Item[] };
+				erros = 0;
+				ultimoUso = agora();
+				return estado();
+			} finally {
+				tentando = false;
+			}
+		},
+		async trocar(nova: string, repetida: string) {
+			const { chave } = exigir();
+			if (nova !== repetida) throw new Error('As duas senhas não são iguais');
+			if (nova.length < MINIMO) throw new Error(`Use pelo menos ${MINIMO} letras. Uma frase com 4 palavras soltas funciona bem.`);
+			if (ehFraca(nova)) throw new Error('Essa senha é fácil de adivinhar. Tente uma frase com palavras soltas.');
+			gravar({ ...ler(), gerada: false, ...(await cadeado(arrumar(nova), chave)) });
+			// A cópia anterior ainda abriria com a senha antiga.
+			fs.rmSync(`${arquivo()}.anterior`, { force: true });
+			return estado();
+		},
+		listar(): Senha[] {
+			const { itens } = exigir();
+			return itens
+				.map(({ senha, vazada, ...i }) => ({
+					...i,
+					vazada: vazada ?? null,
+					fraca: ehFraca(senha),
+					repetida: itens.filter((x) => x.senha === senha).length - 1,
+				}))
+				.sort((a, b) => a.nome.localeCompare(b.nome));
+		},
+		ver: (id: string) => achar(id).senha,
+		salvar(s: SenhaNova) {
+			const { itens } = exigir();
+			const antes = s.id ? achar(s.id) : null;
+			const nome = texto(s.nome, 200).trim();
+			const senha = texto(s.senha, 1000) || antes?.senha || '';
+			if (!nome) throw new Error('Dê um nome para a conta');
+			if (!senha) throw new Error('Digite ou gere uma senha');
+			const item: Item = {
+				id: antes?.id ?? randomUUID(),
+				nome,
+				usuario: texto(s.usuario, 300).trim(),
+				site: texto(s.site, 500).trim(),
+				notas: texto(s.notas, 5000),
+				senha,
+				mudadaEm: antes && antes.senha === senha ? antes.mudadaEm : agora(),
+				vazada: antes && antes.senha === senha ? (antes.vazada ?? null) : null,
+			};
+			guardarItens(antes ? itens.map((x) => (x.id === item.id ? item : x)) : [...itens, item]);
+		},
+		excluir(id: string) {
+			achar(id);
+			guardarItens(exigir().itens.filter((x) => x.id !== id));
+		},
+		/** Guarda só o que ainda não está aqui. Repetir a importação não duplica nada. */
+		importar(contas: ContaImportada[]) {
+			const { itens } = exigir();
+			const chaves = new Set(itens.map(chaveDaConta));
+			const conhecidas = new Set(itens.map(chaveSemSenha));
+			const novas: Item[] = [];
+			let iguais = 0;
+			let comOutraSenha = 0;
+			for (const c of contas) {
+				const k = chaveDaConta(c);
+				if (chaves.has(k)) {
+					iguais++;
+					continue;
+				}
+				chaves.add(k);
+				if (conhecidas.has(chaveSemSenha(c))) comOutraSenha++;
+				novas.push({ id: randomUUID(), ...c, mudadaEm: agora(), vazada: null });
+			}
+			if (novas.length) guardarItens([...itens, ...novas]);
+			return { iguais, importadas: novas.length, comOutraSenha };
+		},
+		/** Pergunta de cada senha se ela já vazou. Se o cofre trancar no meio, para. */
+		async conferirVazadas(vezes: (senha: string) => Promise<number>) {
+			const resultado = new Map<string, number>();
+			for (const senha of new Set(exigir().itens.map((i) => i.senha))) resultado.set(senha, await vezes(senha));
+			const { itens } = exigir();
+			guardarItens(itens.map((i) => ({ ...i, vazada: resultado.get(i.senha) ?? i.vazada ?? null })));
+			return exigir()
+				.itens.filter((i) => i.vazada)
+				.map((i) => i.nome);
+		},
+		salvarCopia(destino: string) {
+			exigir();
+			fs.copyFileSync(arquivo(), destino);
+		},
+		/** Troca o arquivo atual por uma cópia. O atual fica guardado ao lado. */
+		usarCopia(origem: string) {
+			if (existe()) exigir();
+			const copia = conferirArquivo(JSON.parse(fs.readFileSync(origem, 'utf8')));
+			if (existe()) fs.copyFileSync(arquivo(), `${arquivo()}.${agora()}`);
+			gravarInteiro(arquivo(), JSON.stringify(copia));
+			codigo = null;
+			trancar();
+			return estado();
+		},
+	};
+}
+
+export type Cofre = ReturnType<typeof criarCofre>;

@@ -1,0 +1,188 @@
+import { clipboard, dialog, type BrowserWindow } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+	AjusteTermico,
+	AlvoEstresse,
+	Api,
+	Config,
+	NovoEvento,
+	OpcoesSenha,
+	PeriodoTermico,
+	SenhaNova,
+} from '../compartilhado/tipos.ts';
+import { pastas } from './caminhos.ts';
+import { criarCofre, gerarSenha } from './cofre.ts';
+import { enviarTexto } from './conversa.ts';
+import { lerContas } from './importar-senhas.ts';
+import { Esperado, registrarErro } from './log.ts';
+import { criarTermica, type FerramentasTermicas } from './termica.ts';
+import { conferirEmail, emailsVigiados, esquecerEmail, vezesVazada, type Buscar } from './vazamentos.ts';
+
+// As senhas e o controle do hardware andam juntos: a mesma senha mestra abre os dois.
+
+export interface ContextoProtegido {
+	config(): Config;
+	janela(): BrowserWindow | null;
+	notificar(titulo: string, texto: string): void;
+	anotar(e: NovoEvento): void;
+	hardware: Pick<FerramentasTermicas, 'administrador' | 'abrirSensores' | 'limitarProcessador' | 'carregar' | 'disputam'>;
+	/** Copia sem deixar no histórico do Windows. */
+	copiarEscondido: boolean;
+	/** A demonstração troca a internet por respostas inventadas. */
+	buscar?: Buscar;
+}
+
+const LIMPAR_EM = 30_000;
+
+export function criarProtegidos(ctx: ContextoProtegido) {
+	const cofre = criarCofre(() => ctx.config().minutosTrancar);
+	const termica = criarTermica({ ...ctx.hardware, exigirSenha: cofre.exigir, notificar: ctx.notificar, anotar: ctx.anotar });
+	let limpar: NodeJS.Timeout | null = null;
+	let copiada = '';
+	let importado: string | null = null;
+	const vezes = (senha: string) => vezesVazada(senha, ctx.buscar);
+
+	async function limparCopia() {
+		if (limpar) clearTimeout(limpar);
+		limpar = null;
+		// Se a pessoa já copiou outra coisa, não mexe.
+		if (copiada && (await clipboard.readText()) === copiada) clipboard.clear();
+		copiada = '';
+	}
+	async function copiar(texto: string) {
+		if (ctx.copiarEscondido) await enviarTexto('copiar', texto);
+		else await clipboard.writeText(texto);
+		if (limpar) clearTimeout(limpar);
+		copiada = texto;
+		limpar = setTimeout(() => void limparCopia(), LIMPAR_EM);
+	}
+
+	/** Com senhas na tela, a janela some de capturas, gravações e transmissões. */
+	const esconder = (sim: boolean) => ctx.janela()?.setContentProtection(sim);
+
+	const op = {
+		estadoCofre: async () => {
+			const e = cofre.estado();
+			if (!e.novo) esconder(e.aberto);
+			return e;
+		},
+		criarSenhaMestra: async () => {
+			esconder(true);
+			return cofre.criar();
+		},
+		confirmarSenhaMestra: (final: string) => cofre.confirmar(String(final)),
+		abrirCofre: (senha: string) => cofre.abrir(String(senha)),
+		trancarCofre: async () => {
+			cofre.trancar();
+			return cofre.estado();
+		},
+		trocarSenhaMestra: (nova: string, repetida: string) => cofre.trocar(String(nova), String(repetida)),
+		senhas: async () => cofre.listar(),
+		verSenha: async (id: string) => cofre.ver(String(id)),
+		copiarSenha: async (id: string) => copiar(cofre.ver(String(id))),
+		salvarSenha: async (s: SenhaNova) => cofre.salvar(s),
+		excluirSenha: async (id: string) => cofre.excluir(String(id)),
+		gerarSenha: async (o: OpcoesSenha) => gerarSenha(o),
+		salvarCopiaCofre: async () => {
+			cofre.exigir();
+			const opcoes = {
+				title: 'Salvar cópia das senhas',
+				defaultPath: path.join(pastas.documentos, `senhas-${new Date().toISOString().slice(0, 10)}.cofre`),
+				filters: [{ name: 'Senhas do PC Cleaner', extensions: ['cofre'] }],
+			};
+			const j = ctx.janela();
+			const { filePath } = j ? await dialog.showSaveDialog(j, opcoes) : await dialog.showSaveDialog(opcoes);
+			if (!filePath) return null;
+			cofre.salvarCopia(filePath);
+			return filePath;
+		},
+		usarCopiaCofre: async () => {
+			const opcoes = {
+				title: 'Abrir cópia das senhas',
+				properties: ['openFile' as const],
+				filters: [{ name: 'Senhas do PC Cleaner', extensions: ['cofre'] }],
+			};
+			const j = ctx.janela();
+			const { filePaths } = j ? await dialog.showOpenDialog(j, opcoes) : await dialog.showOpenDialog(opcoes);
+			return filePaths[0] ? cofre.usarCopia(filePaths[0]) : null;
+		},
+		importarSenhas: async () => {
+			cofre.exigir();
+			const opcoes = {
+				title: 'Escolher o arquivo de senhas do navegador',
+				properties: ['openFile' as const],
+				filters: [{ name: 'Senhas exportadas', extensions: ['csv'] }],
+			};
+			const j = ctx.janela();
+			const { filePaths } = j ? await dialog.showOpenDialog(j, opcoes) : await dialog.showOpenDialog(opcoes);
+			const arquivo = filePaths[0];
+			if (!arquivo) return null;
+			if (fs.statSync(arquivo).size > 20 * 1024 * 1024) throw new Error('O arquivo é grande demais para ser uma lista de senhas');
+			const { contas, invalidas } = lerContas(fs.readFileSync(arquivo, 'utf8'));
+			const r = cofre.importar(contas);
+			importado = arquivo;
+			return { arquivo, invalidas, ...r };
+		},
+		apagarImportado: async () => {
+			if (!importado) throw new Esperado('Não há arquivo importado para apagar');
+			// Escreve por cima antes de apagar. Em SSD não é garantia, mas não custa.
+			fs.writeFileSync(importado, Buffer.alloc(fs.statSync(importado).size));
+			fs.rmSync(importado);
+			importado = null;
+		},
+		conferirSenhas: async () => (await cofre.conferirVazadas(vezes)).length,
+		conferirSenhaSolta: async (senha: string) => {
+			if (!senha) throw new Esperado('Digite a senha');
+			return vezes(String(senha));
+		},
+		emailsVigiados: async () => emailsVigiados(),
+		conferirEmail: async (email: string) => (await conferirEmail(email, ctx.buscar)).item,
+		esquecerEmail: async (email: string) => esquecerEmail(String(email)),
+		estadoTermico: async () => termica.olhar(),
+		historicoTermico: async (p: PeriodoTermico) => termica.historico(p),
+		ajustarTermica: (a: AjusteTermico) => termica.ajustar(a),
+		pararTermica: () => termica.parar(),
+		testarVentoinha: () => termica.testarVentoinha(),
+		iniciarEstresse: async (alvo: AlvoEstresse, minutos: number, corte: number) => termica.iniciarEstresse(alvo, minutos, corte),
+		pararEstresse: async () => termica.pararEstresse(),
+	} satisfies Partial<Api>;
+
+	return {
+		op,
+		termica,
+		trancar: cofre.trancar,
+		/** Para a vigia: e-mails sempre, e senhas só se a pessoa já deixou aberto. Devolve só o que é novo. */
+		async procurarVazamentos() {
+			const achados: { titulo: string; detalhe: string; alvo: string }[] = [];
+			for (const { email } of emailsVigiados())
+				for (const v of (await conferirEmail(email, ctx.buscar)).novos)
+					achados.push({
+						titulo: `Seu e-mail apareceu em um vazamento: ${v.onde}`,
+						detalhe: `${email}. Vazou: ${v.dados.join(', ') || 'não informado'}.${v.senha ? ' Troque a senha desse site.' : ''}`,
+						alvo: v.onde,
+					});
+			if (cofre.estado().aberto) {
+				const antes = new Set(
+					cofre
+						.listar()
+						.filter((s) => s.vazada)
+						.map((s) => s.nome),
+				);
+				for (const nome of (await cofre.conferirVazadas(vezes)).filter((n) => !antes.has(n)))
+					achados.push({ titulo: `A senha de ${nome} já vazou`, detalhe: 'Troque por uma nova, gerada pelo app.', alvo: nome });
+			}
+			return achados;
+		},
+		/** Hardware ou teste em uso: o app precisa continuar aberto. */
+		ocupado: () => {
+			const e = termica.estado();
+			return e.valendo || e.estresse !== null;
+		},
+		async encerrar() {
+			await limparCopia();
+			cofre.trancar();
+			await termica.encerrar().catch((erro) => registrarErro('devolver o hardware ao normal', erro));
+		},
+	};
+}
