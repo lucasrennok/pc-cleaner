@@ -1,0 +1,56 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import type { Ameaca, Excecao } from '../compartilhado/tipos.ts';
+import { guardado } from './guardar.ts';
+
+// O que a pessoa marcou como falso positivo. A confiança vale para o conteúdo exato do arquivo e para os sinais
+// que ela viu: se o arquivo mudar, ou se aparecer um sinal novo, ele volta para a lista. Um rootkit que troque um
+// arquivo confiável por outro com o mesmo nome não passa.
+
+const ehExcecao = (x: unknown): x is Excecao => {
+	const e = x as Excecao;
+	return (
+		typeof e?.caminho === 'string' &&
+		/^[0-9a-f]{64}$/.test(e.codigo) &&
+		Array.isArray(e.motivos) &&
+		e.motivos.every((m) => typeof m === 'string') &&
+		typeof e.quando === 'number'
+	);
+};
+const guarda = guardado('excecoes.json', (b): Excecao[] => (Array.isArray(b) ? b.filter(ehExcecao) : []));
+
+export async function codigoDoArquivo(caminho: string): Promise<string> {
+	const h = createHash('sha256');
+	for await (const parte of fs.createReadStream(caminho)) h.update(parte as Buffer);
+	return h.digest('hex');
+}
+
+export const listarExcecoes = () => guarda.ler();
+const mesmo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export async function confiar(a: Pick<Ameaca, 'caminho' | 'motivos'>) {
+	const nova: Excecao = { caminho: a.caminho, codigo: await codigoDoArquivo(a.caminho), motivos: a.motivos, quando: Date.now() };
+	guarda.gravar([...guarda.ler().filter((x) => !mesmo(x.caminho, a.caminho)), nova]);
+}
+
+export const deixarDeConfiar = (caminho: string) => guarda.gravar(guarda.ler().filter((x) => !mesmo(x.caminho, caminho)));
+
+const MUDOU = 'Mudou desde que você marcou como falso positivo';
+
+/** Tira da lista o que a pessoa já conferiu. O que mudou volta, com o motivo. */
+export async function semConhecidos(itens: Ameaca[]): Promise<Ameaca[]> {
+	const excecoes = guarda.ler();
+	if (!excecoes.length) return itens;
+	const saida: Ameaca[] = [];
+	for (const i of itens) {
+		const e = excecoes.find((x) => mesmo(x.caminho, i.caminho));
+		if (!e) {
+			saida.push(i);
+			continue;
+		}
+		const igual = (await codigoDoArquivo(i.caminho).catch(() => '')) === e.codigo;
+		if (!igual) saida.push({ ...i, nivel: 'alto', motivos: [MUDOU, ...i.motivos] });
+		else if (i.motivos.some((m) => !e.motivos.includes(m))) saida.push(i);
+	}
+	return saida;
+}

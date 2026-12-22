@@ -1,0 +1,52 @@
+# As regras criadas aqui tem nome PCCleaner-*. So essas podem ser apagadas; as outras so ligam e desligam.
+param([string]$Entrada, [string]$Saida)
+. "$PSScriptRoot\comum.ps1"
+$e = Ler-Entrada $Entrada
+function Aplicar($i) {
+    switch ($i.acao) {
+        'ligar' { Set-NetFirewallRule -Name $i.nome -Enabled True -ErrorAction Stop }
+        'desligar' { Set-NetFirewallRule -Name $i.nome -Enabled False -ErrorAction Stop }
+        # A regra continua valendo em casa e na empresa, mas nao em Wi-Fi de rua
+        'privada' { Set-NetFirewallRule -Name $i.nome -Profile 'Domain, Private' -ErrorAction Stop }
+        'todas' { Set-NetFirewallRule -Name $i.nome -Profile Any -ErrorAction Stop }
+        'perfil' {
+            if ($i.perfil -notin 'Domain', 'Private', 'Public') { throw 'Rede desconhecida' }
+            Set-NetFirewallProfile -Name $i.perfil -Enabled $(if ($i.ligar) { 'True' } else { 'False' }) -ErrorAction Stop
+        }
+        'apagar' {
+            if ($i.nome -notlike 'PCCleaner-*') { throw 'So as regras criadas pelo app podem ser apagadas' }
+            Remove-NetFirewallRule -Name $i.nome -ErrorAction Stop
+        }
+        'bloquearPrograma' {
+            if (-not [IO.File]::Exists($i.caminho)) { throw 'O programa nao existe' }
+            $nome = [IO.Path]::GetFileNameWithoutExtension($i.caminho)
+            foreach ($d in 'Inbound', 'Outbound') {
+                New-NetFirewallRule -Name "PCCleaner-$([guid]::NewGuid())" -DisplayName "PC Cleaner: $nome sem internet" -Program $i.caminho -Direction $d -Action Block -ErrorAction Stop | Out-Null
+            }
+        }
+        'bloquearIp' {
+            $ip = [Net.IPAddress]::Parse($i.ip).ToString()
+            foreach ($d in 'Inbound', 'Outbound') {
+                New-NetFirewallRule -Name "PCCleaner-$(if ($i.temporario) { 'tmp-' })$([guid]::NewGuid())" -DisplayName "PC Cleaner: IP $ip bloqueado" -RemoteAddress $ip -Direction $d -Action Block -ErrorAction Stop | Out-Null
+            }
+        }
+        # Tira os bloqueios de 1 hora feitos pela vigia: os de um endereco ou, sem endereco, todos os que sobraram
+        'liberarTemporarios' {
+            Get-NetFirewallRule -Name 'PCCleaner-tmp-*' -ErrorAction SilentlyContinue |
+                Where-Object { -not $i.ip -or $_.DisplayName -eq "PC Cleaner: IP $($i.ip) bloqueado" } | Remove-NetFirewallRule -ErrorAction Stop
+        }
+        # Tira todos os bloqueios que o app fez para um endereco, temporarios ou nao
+        'liberarIp' {
+            $ip = [Net.IPAddress]::Parse($i.ip).ToString()
+            Get-NetFirewallRule -Name 'PCCleaner-*' -ErrorAction SilentlyContinue |
+                Where-Object { $_.DisplayName -eq "PC Cleaner: IP $ip bloqueado" } | Remove-NetFirewallRule -ErrorAction Stop
+        }
+        # Ignora as excecoes: nada de fora entra, so o que o PC pediu
+        'blindar' { Set-NetFirewallProfile -All -Enabled True -AllowInboundRules $(if ($i.ligar) { 'False' } else { 'True' }) -ErrorAction Stop }
+        'registrarBloqueios' { Set-NetFirewallProfile -All -LogBlocked $(if ($i.ligar) { 'True' } else { 'False' }) -ErrorAction Stop }
+        default { throw 'Acao desconhecida' }
+    }
+}
+Gravar-Saida $Saida @(foreach ($i in $e) {
+    try { Aplicar $i; [pscustomobject]@{ ok = $true; erro = $null } } catch { [pscustomobject]@{ ok = $false; erro = $_.Exception.Message } }
+})
