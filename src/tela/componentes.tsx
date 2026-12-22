@@ -1,8 +1,20 @@
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronsUpDown, FolderOpen, Loader2, Search, ShieldCheck, X } from 'lucide-react';
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+	AlertTriangle,
+	ArrowDown,
+	ArrowUp,
+	CheckCircle2,
+	ChevronDown,
+	ChevronsUpDown,
+	FolderOpen,
+	Loader2,
+	Search,
+	ShieldCheck,
+	X,
+} from 'lucide-react';
+import { Component, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ItemSeguranca } from '../compartilhado/tipos.ts';
 import { api } from './api.ts';
-import { useLoja, type Chave } from './loja.tsx';
+import { AbaAtual, useLoja, type Chave } from './loja.tsx';
 
 export const dataCurta = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString('pt-BR') : '');
 
@@ -294,6 +306,75 @@ export function Janela({ titulo, aoFechar, children }: { titulo: string; aoFecha
 			<h2>{titulo}</h2>
 			{children}
 		</dialog>
+	);
+}
+
+const recolhidas = new Set<string>();
+/** Uma parte da aba que dá para recolher, para chegar logo na próxima. Lembra até o app fechar. */
+export function Secao({
+	titulo,
+	conta,
+	primeira = false,
+	children,
+}: {
+	titulo: string;
+	conta?: number;
+	primeira?: boolean;
+	children: ReactNode;
+}) {
+	const aba = useContext(AbaAtual);
+	const chave = `${aba}:${titulo}`;
+	const [aberta, setAberta] = useState(!recolhidas.has(chave));
+	return (
+		<details
+			className={`secao-aba ${primeira ? 'primeira' : ''}`}
+			open={aberta}
+			onToggle={(e) => {
+				const sim = e.currentTarget.open;
+				if (sim) recolhidas.delete(chave);
+				else recolhidas.add(chave);
+				setAberta(sim);
+			}}
+		>
+			<summary>
+				<h2>{titulo}</h2>
+				{conta !== undefined && <span className="fraco">{conta.toLocaleString('pt-BR')}</span>}
+				<span className="recolher">
+					{aberta ? 'Recolher' : 'Mostrar'}
+					<ChevronDown size={16} aria-hidden />
+				</span>
+			</summary>
+			{children}
+		</details>
+	);
+}
+
+/** Um grupo com cabeçalho próprio, que também recolhe. */
+export function Grupo({ nome, cabecalho, children }: { nome: string; cabecalho: ReactNode; children: ReactNode }) {
+	const aba = useContext(AbaAtual);
+	const chave = `${aba}:${nome}`;
+	const [aberto, setAberto] = useState(!recolhidas.has(chave));
+	const alternar = () => {
+		if (aberto) recolhidas.add(chave);
+		else recolhidas.delete(chave);
+		setAberto(!aberto);
+	};
+	return (
+		<section className="grupo">
+			<header>
+				{cabecalho}
+				<button
+					className="icone recolher-grupo"
+					aria-expanded={aberto}
+					aria-label={`${aberto ? 'Recolher' : 'Mostrar'} ${nome}`}
+					title={aberto ? 'Recolher' : 'Mostrar'}
+					onClick={alternar}
+				>
+					<ChevronDown size={17} aria-hidden />
+				</button>
+			</header>
+			<div hidden={!aberto}>{children}</div>
+		</section>
 	);
 }
 

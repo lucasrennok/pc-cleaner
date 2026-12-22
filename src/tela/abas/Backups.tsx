@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { plural, tamanho } from '../../compartilhado/formato.ts';
 import type { Backup, DetalheBackup, TipoBackup } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
-import { Cabecalho, Conteudo, dataCurta, Dialogo, Etiqueta, ListaConfirmacao, useOrdem } from '../componentes.tsx';
+import { Cabecalho, Conteudo, dataCurta, Dialogo, Etiqueta, ListaConfirmacao, Secao, useOrdem } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
 
 const TIPOS: Record<TipoBackup, string> = {
@@ -107,9 +107,8 @@ export function Backups() {
 			</Cabecalho>
 			<Conteudo chave="backups" dados={dados.backups} vazio="Nenhum backup guardado.">
 				{vencidos.length > 0 && (
-					<>
+					<Secao primeira titulo="Vencidos" conta={vencidos.length}>
 						<div className="filtros">
-							<h2>Vencidos</h2>
 							<button className="botao" disabled={!!mudando} onClick={() => setLimpando(true)}>
 								<Trash2 size={16} />
 								Excluir todos os vencidos
@@ -121,15 +120,14 @@ export function Backups() {
 								: 'Passaram da validade, mas nada é apagado sem você mandar. Dá para mudar isso em Configurações.'}
 						</p>
 						{vencidos.map(linha)}
-					</>
+					</Secao>
 				)}
 				{validos.length > 0 && (
-					<div className={`filtros ${vencidos.length ? 'solto' : ''}`}>
-						<h2>Dentro da validade</h2>
-						{o.seletor({ data: 'Data', tamanho: 'Tamanho', validade: 'Validade', nome: 'Nome' })}
-					</div>
+					<Secao primeira={!vencidos.length} titulo="Dentro da validade" conta={validos.length}>
+						<div className="filtros">{o.seletor({ data: 'Data', tamanho: 'Tamanho', validade: 'Validade', nome: 'Nome' })}</div>
+						{validos.map(linha)}
+					</Secao>
 				)}
-				{validos.map(linha)}
 			</Conteudo>
 			{limpando && (
 				<Dialogo

@@ -14,6 +14,7 @@ import {
 	ListaConfirmacao,
 	Marcador,
 	PedirAdmin,
+	Secao,
 	useOrdem,
 	useSelecao,
 } from '../componentes.tsx';
@@ -130,31 +131,36 @@ export function Discos() {
 								</tbody>
 							</table>
 						)}
-						<h2>Pastas</h2>
-						<Pastas key={analise.disco} analise={analise} />
-						<div className="filtros solto">
-							<h2>Arquivos de {tamanho(minimoArquivoMB * 1024 * 1024)} ou mais</h2>
-							{grandes.seletor({ tamanho: 'Tamanho', nome: 'Nome', data: 'Data de alteração' })}
-						</div>
-						{analise.arquivos.length === 0 && <p className="fraco">Nenhum.</p>}
-						{grandes.lista.map((a) => (
-							<div key={a.id} className={`linha ${a.bloqueio ? 'bloqueada' : ''}`}>
-								<Marcador rotulo={nomeDe(a.caminho)} marcado={sel.tem(a.id)} bloqueado={!!a.bloqueio} aoMudar={() => sel.alternar(a.id)} />
-								<div className="linha-texto">
-									<strong>{nomeDe(a.caminho)}</strong>
-									<p className="caminho" title={a.caminho}>
-										{a.caminho}
-									</p>
+						<Secao primeira titulo="Pastas">
+							<Pastas key={analise.disco} analise={analise} />
+						</Secao>
+						<Secao titulo={`Arquivos de ${tamanho(minimoArquivoMB * 1024 * 1024)} ou mais`} conta={analise.arquivos.length}>
+							<div className="filtros">{grandes.seletor({ tamanho: 'Tamanho', nome: 'Nome', data: 'Data de alteração' })}</div>
+							{analise.arquivos.length === 0 && <p className="fraco">Nenhum.</p>}
+							{grandes.lista.map((a) => (
+								<div key={a.id} className={`linha ${a.bloqueio ? 'bloqueada' : ''}`}>
+									<Marcador
+										rotulo={nomeDe(a.caminho)}
+										marcado={sel.tem(a.id)}
+										bloqueado={!!a.bloqueio}
+										aoMudar={() => sel.alternar(a.id)}
+									/>
+									<div className="linha-texto">
+										<strong>{nomeDe(a.caminho)}</strong>
+										<p className="caminho" title={a.caminho}>
+											{a.caminho}
+										</p>
+									</div>
+									{a.bloqueio ? (
+										<Etiqueta tom="calmo">{a.bloqueio}</Etiqueta>
+									) : (
+										<span className="fraco">Alterado em {dataCurta(a.mudadoEm)}</span>
+									)}
+									<span className="numero">{tamanho(a.bytes)}</span>
+									<Abrir id={a.id} />
 								</div>
-								{a.bloqueio ? (
-									<Etiqueta tom="calmo">{a.bloqueio}</Etiqueta>
-								) : (
-									<span className="fraco">Alterado em {dataCurta(a.mudadoEm)}</span>
-								)}
-								<span className="numero">{tamanho(a.bytes)}</span>
-								<Abrir id={a.id} />
-							</div>
-						))}
+							))}
+						</Secao>
 					</>
 				)}
 			</Conteudo>

@@ -3,7 +3,18 @@ import { useEffect, useState } from 'react';
 import { plural } from '../../compartilhado/formato.ts';
 import type { Atualizacao, OrigemAtualizacao } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
-import { BarraSelecao, Cabecalho, Conteudo, Dialogo, Etiqueta, ListaConfirmacao, Marcador, useOrdem, useSelecao } from '../componentes.tsx';
+import {
+	BarraSelecao,
+	Cabecalho,
+	Conteudo,
+	Dialogo,
+	Etiqueta,
+	Grupo,
+	ListaConfirmacao,
+	Marcador,
+	useOrdem,
+	useSelecao,
+} from '../componentes.tsx';
 import { FilaAtualizacao, useFila } from '../FilaAtualizacao.tsx';
 import { useLoja } from '../loja.tsx';
 
@@ -93,15 +104,20 @@ export function Atualizacoes() {
 				{GRUPOS.map(([grupo, titulo, nada]) => {
 					const lista = o.lista.filter((i) => i.origem === grupo);
 					return (
-						<section key={grupo} className="grupo">
-							<header>
-								<h2>{titulo}</h2>
-								{grupo === 'windows' && lista.length > 0 && (
-									<button className="botao" onClick={() => void api.abrirWindowsUpdate()}>
-										Abrir Windows Update
-									</button>
-								)}
-							</header>
+						<Grupo
+							key={grupo}
+							nome={titulo}
+							cabecalho={
+								<>
+									<h2>{titulo}</h2>
+									{grupo === 'windows' && lista.length > 0 && (
+										<button className="botao" onClick={() => void api.abrirWindowsUpdate()}>
+											Abrir Windows Update
+										</button>
+									)}
+								</>
+							}
+						>
 							{lista.length === 0 && <p className="linha fraco">{nada}</p>}
 							{lista.map((i) => (
 								<div key={i.id} className="linha">
@@ -132,7 +148,7 @@ export function Atualizacoes() {
 									)}
 								</div>
 							))}
-						</section>
+						</Grupo>
 					);
 				})}
 			</Conteudo>
