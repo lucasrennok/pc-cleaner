@@ -1,0 +1,97 @@
+# Funcionalidades
+
+Em todas as abas valem três regras: a análise só lê, nada vem marcado, e tudo que apaga algo pede confirmação. As tabelas ordenam por qualquer coluna, clicando no título.
+
+Uma operação só espera outra que mexa na mesma coisa. Dá para limpar o registro enquanto um programa atualiza.
+
+## Limpar
+
+| Aba           | O que mostra                                                                                                                   | O que faz                                                  | Volta atrás?                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ----------------------------------------- |
+| Limpeza       | Temporários, caches, restos de programas e pastas vazias. Docker, WSL, máquinas virtuais e pacotes do Python, só com o caminho | Move para um backup, ou apaga caches de vez se você marcar | Sim, menos os caches apagados de vez      |
+| Programas     | Tamanho e último uso                                                                                                           | Abre o desinstalador do próprio programa                   | Não. O backup guarda só o nome e a versão |
+| Inicialização | O mesmo do Gerenciador de Tarefas, com as sobras de programas que já saíram                                                    | Desativa ou remove a sobra                                 | Sim                                       |
+| Extensões     | O que cada extensão do VS Code faz, quanto ocupa, alertas de segurança e versão nova                                           | Remove e atualiza                                          | Sim, na mesma versão                      |
+| Discos        | Maiores pastas e arquivos de cada disco, e a lista do que não pôde ser lido                                                    | Move arquivos para um backup                               | Sim                                       |
+| Registro      | Entradas que apontam para o que não existe mais                                                                                | Remove                                                     | Sim                                       |
+
+## Desempenho
+
+**Otimização**
+
+- _Modo jogo:_ fecha, deixa por último ou pausa o que você escolher, e devolve tudo quando o jogo fecha ou no tempo marcado. Pode ligar sozinho.
+- _Quem está pesando agora:_ processador e memória de cada programa, com uma dica do que fazer.
+- _Ajustes do Windows:_ gravação do Xbox, Modo de Jogo, plano de energia, apps em segundo plano, transparências, agendamento de GPU e serviços. Cada um vale só no jogo ou de vez, e volta como era.
+- _Drivers e DLLs:_ peças com problema, drivers novos no Windows Update, DLLs que os jogos pedem e lembrete do driver da placa de vídeo. O lembrete pode ser pausado por 60 dias ou desligado.
+- _Dicas:_ tela abaixo da taxa que aceita, memória em um pente só ou abaixo da velocidade.
+
+**Temperaturas**
+
+- Placa de vídeo, processador, ventoinhas, uso, consumo e clock, com gráfico de 10 minutos a 7 dias e mínima, média e máxima.
+- _Ventoinha:_ automática, conforme a temperatura, fixa ou no máximo.
+- _Limite:_ ao esquentar, diminui o processador, a placa de vídeo ou acelera a ventoinha. Solta quando esfria.
+- _Teste de estresse:_ de 1 a 10 minutos, para sozinho na temperatura escolhida.
+- Undervolt não é feito aqui: o app indica o MSI Afterburner.
+
+Ventoinha, limite e teste exigem administrador e a senha mestra.
+
+**Dados do PC**
+
+- _Peças:_ fabricantes e versões, sem números de série, para poder compartilhar.
+- _Problemas conhecidos:_ falhas publicadas das peças deste PC, de segurança, físicas, de fábrica ou de programa. Cada uma diz o que afeta, o que fazer e onde ler.
+
+## Proteger
+
+| Aba          | O que faz                                                                                                                                                                                                   |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Senhas       | Guarda contas criptografadas, gera senhas, avisa das fracas, repetidas e vazadas, importa do navegador, salva e abre cópias                                                                                 |
+| Segurança    | Mostra controle remoto, vigilância, mineração, filtros de teclado e quem usou câmera e microfone. Confere antivírus, firewall, UAC, acesso remoto, arquivo hosts, proxy, certificados, portas e mais. Só lê |
+| Ameaças      | Procura sinais de vírus e rootkits, isola arquivos, marca falso positivo, pede uma verificação ao antivírus e consulta o VirusTotal pelo código do arquivo                                                  |
+| Firewall     | Regras de cada programa, com o que merece atenção. Liga, desliga, limita à rede privada, mostra quem foi bloqueado e quem o Windows barrou                                                                  |
+| Rede         | Estabilidade, quem usa a internet, sinais de ataque, bloqueio de endereço, corte da internet de um programa e blindagem                                                                                     |
+| Atualizações | Windows Update, programas pelo winget e ferramentas sem suporte, como versões antigas do Python e do Java                                                                                                   |
+| Notificações | No alto da janela. Lidas e não lidas, ficam até você apagar, e o clique leva ao item                                                                                                                        |
+| Vigia        | Repete as verificações de tempos em tempos e avisa                                                                                                                                                          |
+
+### Atualizações em fila
+
+- Os programas marcados entram em uma fila e atualizam um por vez, mesmo com a janela fechada.
+- Cada um mostra se está baixando ou instalando, há quanto tempo, e o log.
+- **Ver origem** mostra quem publica, o endereço do arquivo e o código que ele precisa ter. O winget recusa um arquivo com código diferente, e o app se recusa a atualizar se o catálogo não for o da Microsoft.
+- **Pular** para o programa e segue para o próximo. Se ainda estava baixando, nada mudou. Se já instalava, o app confere o que ficou e, se o programa sumiu, instala de novo a versão antiga.
+- Um instalador aberto como administrador pode continuar na tela depois de pulado. Feche pela janela dele.
+
+### Falso positivo
+
+A exceção vale para o conteúdo exato do arquivo e para os sinais que você viu. Se o arquivo for trocado, ou se surgir outro sinal, ele volta para a lista. Por isso, um rootkit não se esconde atrás de um nome já aceito.
+
+### Endereços bloqueados
+
+Quem a Vigia ou você barrar aparece na aba Firewall. **Liberar** solta. **Foi engano** solta e impede que a Vigia barre de novo. O endereço continua na lista por 30 dias, para dar para bloquear outra vez.
+
+### O que a Vigia percebe
+
+- Firewall ou antivírus desligado, DNS fixo trocado, arquivo hosts ou proxy mudado e administrador novo.
+- Programa que passa a aceitar conexões de fora.
+- Programa, serviço ou tarefa nova, e o que passa a abrir com o Windows.
+- Programa baixado com sinais suspeitos.
+- Controle remoto, mineração, filtro de teclado novo, e programa que usa a câmera ou o microfone pela primeira vez.
+- E-mail em vazamento novo, uma vez por semana.
+- Internet instável e sinais de ataque. Se você ligar, bloqueia a origem por 1 hora.
+- Atualização importante pendente.
+
+## Segundo plano
+
+| O que está ligado                      | Ao fechar a janela                                       |
+| -------------------------------------- | -------------------------------------------------------- |
+| Só ficar ao lado do relógio (o padrão) | Continua aberto, sem verificar nada                      |
+| Nada, com essa opção desligada         | O app fecha                                              |
+| Vigia, com as partes que quiser        | Continua verificando no ritmo escolhido                  |
+| Perceber jogos                         | Continua olhando só a janela da frente                   |
+| Ventoinha ou limite valendo            | Continua, porque precisa medir. Ao sair, volta ao normal |
+
+Para sair de vez, use **Sair do app** no menu, ou clique com o botão direito no ícone ao lado do relógio. A opção de fechar junto com a janela está em Configurações.
+
+## Versão nova
+
+Quando sai uma versão, aparece um aviso no menu e um ponto no ícone do app, na barra de tarefas e ao lado do relógio. O app só abre a página: quem baixa e instala é você.

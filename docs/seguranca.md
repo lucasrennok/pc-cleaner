@@ -1,0 +1,64 @@
+# Segurança
+
+## Do que o app se protege
+
+| Ameaça                                           | Como                                                                                                                                                                                   | Onde                                                  |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Injeção de comando                               | Programas são chamados com lista de argumentos, nunca com texto montado. Os scripts recebem os dados por arquivo JSON. Um teste analisa cada script atrás de comando montado com texto | `executar.ts`, `testes/scripts`                       |
+| Injeção de HTML e JavaScript                     | O React escreve tudo como texto, o relatório escapa cada campo e a tela não carrega nada de fora                                                                                       | `index.html`, `relatorio.ts`                          |
+| Tela invadida mexendo no PC                      | Isolamento e sandbox ligados. A tela só manda identificadores; caminhos e comandos vêm da última análise                                                                               | `main.ts`, `preload.ts`                               |
+| Backup, configuração ou script alterado no disco | Tudo que volta do disco é conferido. O backup só devolve de dentro dele para lugares que o app pode mexer. No app instalado, um script alterado não roda                               | `backup.ts`, `registro-aplicar.ps1`, `integridade.ts` |
+| Apagar algo importante                           | Uma barreira única de caminhos vale para qualquer operação. Links não são seguidos                                                                                                     | `protecao.ts`                                         |
+| Atualização trocada no caminho                   | O catálogo do winget precisa ser o da Microsoft, e o arquivo só instala se o código dele bater com o publicado                                                                         | `atualizacoes.ts`, `fila-atualizacao.ts`              |
+| Vírus no lugar de um arquivo já aceito           | O falso positivo vale para o código SHA-256 e para os sinais vistos                                                                                                                    | `excecoes.ts`                                         |
+| Biblioteca falsa do Control Center               | Só carrega da pasta que exige administrador e com assinatura válida                                                                                                                    | `sensores.ps1`                                        |
+| Versão falsa do app                              | Só avisa e abre a página do repositório, com o endereço montado pelo app. Não baixa nem instala nada                                                                                   | `versao.ts`                                           |
+| Alguém com o arquivo de senhas                   | AES-256-GCM com chave aleatória, protegida por scrypt com 128 MB por tentativa                                                                                                         | `cofre.ts`                                            |
+| Senha vista por outros programas                 | Janela fora de capturas, cópia fora do histórico do Windows e apagada em 30 segundos, tranca sozinho                                                                                   | `cofre-e-termica.ts`, `copiar.ps1`                    |
+
+### Injeções que não se aplicam
+
+- **SQL:** não há banco de dados.
+- **Prompt:** o app não usa IA. Nada do que ele lê vira instrução para um modelo.
+- **Ataque pela rede:** o app não abre portas e não recebe pedidos.
+
+### Senhas e vazamentos
+
+- Para conferir uma senha, saem do PC só os 5 primeiros caracteres do SHA-1 dela. O Have I Been Pwned devolve centenas de códigos que começam assim, e a comparação é feita aqui.
+- O e-mail vai inteiro para o XposedOrNot, porque lá não existe consulta parcial. O app só pergunta os que você digitar.
+- O app importa senhas de um arquivo que você exporta. Ele não abre o cofre do navegador sozinho, que é o que os ladrões de senha fazem.
+
+## O que ele não resolve
+
+- **Um espião bem feito.** A aba Segurança acha programas conhecidos e os lugares onde keyloggers costumam se prender. Um feito sob medida pode não aparecer.
+
+- **Um vírus que já roda na sua conta.** Ele pode ver o que você digita e trocar arquivos da sua pasta. Com o app como administrador, isso é mais grave: abra assim só quando precisar.
+- **Antivírus.** O PC Cleaner procura sinais e avisa. Quem bloqueia vírus na hora é o antivírus, então mantenha um ligado.
+- **DDoS grande.** Ele lota a internet antes de chegar ao PC.
+- **Instalador sem assinatura.** O certificado é pago. Em troca, dá para conferir a origem com `gh attestation verify`.
+
+## Analisadores
+
+| Ferramenta              | Procura                                           | Onde roda             |
+| ----------------------- | ------------------------------------------------- | --------------------- |
+| Gitleaks                | Segredos em todos os commits                      | Pre-commit e pipeline |
+| npm audit e OSV-Scanner | Falhas conhecidas nas dependências                | Pre-push e pipeline   |
+| ESLint                  | Erros e código arriscado                          | Pre-commit e pipeline |
+| Semgrep                 | Regras gerais e as deste projeto, em `.semgrep`   | Pipeline              |
+| CodeQL                  | Caminhos de um dado externo até uma ação perigosa | Pipeline              |
+| Trivy e Hadolint        | Imagens e Dockerfile                              | Pipeline              |
+| Actionlint e Zizmor     | Erros e brechas nos workflows                     | Pipeline              |
+| Dependabot              | Versões novas, uma vez por mês                    | GitHub                |
+
+### O que ficou de fora, e por quê
+
+| Ferramenta         | Motivo                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| OWASP ZAP          | Ataca sites e APIs pela rede. Aqui não há endereço para atacar. O papel dele é feito por `testes/telas`, que tenta furar a tela com o app aberto |
+| Schemathesis       | Testa rotas de API, e não há rotas. O caos com sorteio faz o papel do fuzzing                                                                    |
+| k6                 | Mede quantos usuários um servidor aguenta. Aqui há um só                                                                                         |
+| Restauração mensal | Não há servidor. Restaurar é testado a cada mudança, com falhas sorteadas                                                                        |
+
+## Avisar de uma falha
+
+Veja [SECURITY.md](../SECURITY.md).
