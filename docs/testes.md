@@ -11,6 +11,10 @@ Nenhum teste mexe no PC de quem roda. Os que precisam do Windows usam um de ment
 | Mutação             | `npm run test:mutacao` | O Stryker estraga o código e vê se algum teste percebe. Leva uns 10 minutos                                    |
 | Windows real        | Só na pipeline         | Lê e muda um Windows do GitHub com o PowerShell 5.1                                                            |
 
+## O cofre de senhas
+
+Os testes atacam o arquivo como um invasor faria: mudam cada parte dele, trocam uma pela outra, encurtam o selo, enfraquecem os números do scrypt e usam cópias falsas. Depois de usar todas as funções, procuram as senhas em texto, base64 e hexadecimal em todos os arquivos do app.
+
 ## Engenharia do caos aqui
 
 Em um servidor, o caos derruba máquinas. Em um app local, as falhas são outras:

@@ -22,18 +22,18 @@ As imagens usam dados inventados.
 
 - **Limpeza:** temporários, caches do Windows, navegadores, ferramentas de programação e aplicativos, possíveis restos de programas e pastas vazias. Docker, WSL, máquinas virtuais e pacotes grandes do Python aparecem com o tamanho e o caminho para apagar no próprio programa.
 - **Programas:** tamanho e último uso de cada um, com o desinstalador ao lado.
-- **Inicialização:** desativa programas que abrem com o Windows e remove sobras dos que já saíram.
+- **Inicialização:** ativa, desativa ou remove o que abre com o Windows, e acha as sobras dos programas que já saíram.
 - **Extensões:** o que cada extensão do VS Code faz, quanto ocupa, se vale manter, se é segura e se há versão nova.
 - **Discos:** maiores pastas e arquivos de todos os discos, e o que não pôde ser lido.
 - **Registro:** entradas que apontam para arquivos que não existem mais.
-- **Otimização:** modo jogo que fecha ou pausa o que você escolher e devolve tudo depois, ajustes do Windows que podem voltar como eram, drivers, DLLs que faltam e dicas para o seu PC.
+- **Otimização:** modo jogo que fecha ou pausa o que você escolher e devolve tudo depois, plano de energia em uso e o recomendado, ajustes do Windows que podem voltar como eram, drivers, DLLs que faltam e dicas para o seu PC.
 - **Temperaturas:** gráfico, mínima, média e máxima, ventoinha, limite de temperatura e teste de estresse.
 - **Dados do PC:** peças, fabricantes e versões, sem números de série, e os problemas conhecidos dessas peças, com fonte e solução.
-- **Senhas:** gerenciador criptografado, só neste PC. Importa do navegador sem duplicar e confere vazamentos.
-- **Segurança:** controle remoto, programas de vigilância, mineração, o que se prende ao teclado, quem usou a câmera e o microfone, e as defesas do Windows. Só lê.
+- **Senhas:** gerenciador criptografado, só neste PC. Importa do navegador ou de uma cópia sem duplicar nem trocar as suas, e confere vazamentos.
+- **Segurança:** controle remoto, programas de vigilância, mineração, procura por keylogger com um teste prático, quem usou a câmera e o microfone, e as defesas do Windows. Diz o que é conhecido e o que é suspeita. Só lê.
 - **Ameaças:** procura sinais de vírus e rootkits, isola arquivos, aceita falsos positivos, pede uma verificação ao antivírus instalado e consulta o VirusTotal pelo código do arquivo.
-- **Firewall:** regras de cada programa, com "só rede privada" em um clique, endereços bloqueados e quem o Windows barrou.
-- **Rede:** estabilidade da internet, quem está usando, sinais de ataque, bloqueio de endereços e blindagem.
+- **Firewall:** regras de cada programa, para limitar à rede privada, liberar na pública ou excluir com backup, endereços bloqueados e quem o Windows barrou.
+- **Rede:** estabilidade da internet, quem está usando, cortar e devolver a internet de um programa, sinais de ataque, bloqueio de endereços e blindagem.
 - **Atualizações:** Windows Update, programas pelo winget, em uma fila que não trava o app, e versões que perderam o suporte.
 - **Vigia:** opcional. Fica ao lado do relógio e avisa de defesas desligadas, programas novos, downloads suspeitos, quedas de internet e sinais de ataque.
 - **Notificações:** ficam no alto da janela até você apagar, e o clique leva ao item.
@@ -53,7 +53,7 @@ O que cada aba faz, botão por botão, está em [docs/funcionalidades.md](docs/f
 O instalador não é assinado, então o Windows pode mostrar um aviso. Para conferir se o arquivo saiu mesmo deste repositório:
 
 ```sh
-gh attestation verify PC-Cleaner-Instalador-0.5.0.exe --repo lucasrennok/pc-cleaner
+gh attestation verify PC-Cleaner-Instalador-0.6.0.exe --repo lucasrennok/pc-cleaner
 ```
 
 Se a versão ainda não tem o `.exe`, ele precisa ser gerado: em **Actions**, **Gerar instalador**, clique em **Run workflow**. Uns minutos depois ele aparece na página da versão e também no fim da página da execução, em **Artifacts**.
@@ -112,9 +112,23 @@ Mudar a ventoinha, usar o limite e fazer o teste de estresse exigem o app aberto
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | Placa de vídeo           | Driver da NVIDIA (NVML), o contador do Windows que aparece no Gerenciador de Tarefas (também AMD e Intel) ou o sensor do notebook |
 | Processador              | MSI Afterburner aberto, notebook com o Control Center 3 instalado, ou, por último, o sensor aproximado do Windows                 |
-| Ventoinha                | Notebooks Gigabyte G5 e outros com base Clevo, e placas NVIDIA de mesa                                                            |
+| Ventoinha                | Depende da marca. Veja a tabela abaixo                                                                                            |
 | Limite do processador    | Plano de energia do Windows                                                                                                       |
 | Limite da placa de vídeo | Clock máximo, nas placas que aceitam                                                                                              |
+
+O app reconhece sozinho o que dá para controlar:
+
+| PC                               | O que dá para fazer                   | Precisa de                                |
+| -------------------------------- | ------------------------------------- | ----------------------------------------- |
+| Clevo, Gigabyte G5 e parecidos   | Qualquer velocidade                   | Control Center 3 instalado, mesmo fechado |
+| ASUS                             | Qualquer velocidade                   | Driver da ASUS, que já vem no notebook    |
+| Dell G e Alienware               | Somar velocidade à que o notebook usa | Nada além do app como administrador       |
+| Acer Nitro e Predator            | Qualquer velocidade                   | Nada além do app como administrador       |
+| Lenovo Legion, HP OMEN e Victus  | Ligar no máximo ou deixar automático  | Nada além do app como administrador       |
+| Placa NVIDIA de mesa             | Qualquer velocidade                   | Driver da NVIDIA                          |
+| Outros, e ventoinhas de gabinete | Só ler, quando o PC informa           | O app explica o motivo                    |
+
+Só o caminho do Clevo foi usado em um notebook de verdade. Os outros seguem os comandos de projetos abertos de cada marca, citados em [`src/ps/marcas.ps1`](src/ps/marcas.ps1), e foram testados com notebooks simulados. Se um modelo recusar, o app avisa e devolve o controle.
 
 - Em notebooks Clevo, como o Gigabyte G5, o app fala com o hardware pela mesma biblioteca do Control Center 3 (`InsydeDCHU.dll`). Ele precisa estar instalado, mas não aberto. Ler funciona sem administrador. A biblioteca só é usada da pasta protegida onde o Control Center instala e com assinatura válida.
 - Em notebooks com duas placas, a da NVIDIA desliga quando ninguém usa, e aí não há temperatura para ler. O app mostra "Dormindo".
@@ -130,7 +144,9 @@ Mudar a ventoinha, usar o limite e fazer o teste de estresse exigem o app aberto
 - Na primeira abertura, o app sorteia um código de 125 bits para você anotar. Ele só é aceito depois que você digita o último bloco, e nunca é gravado.
 - **Não existe recuperação.** Sem a senha mestra, as contas não abrem.
 - Tranca sozinho depois de 10 minutos sem uso, ou ao fechar a janela. Cinco erros seguidos fazem esperar.
-- Com as senhas abertas, a janela não aparece em capturas, gravações nem transmissões.
+- Com as senhas à vista, a janela não aparece em capturas, gravações nem transmissões. Nas outras abas, ou trancado, volta a aparecer.
+- A Vigia só confere senhas se você deixou aberto, e isso não segura o cofre aberto.
+- Juntar uma cópia soma as contas. Nenhuma senha sua é trocada, e contas idênticas não se repetem.
 - A senha copiada não entra no histórico do Windows (Win+V) e some em 30 segundos.
 - Isso protege o arquivo. Não protege de um vírus que já esteja no PC enquanto as senhas estão abertas.
 
@@ -138,16 +154,18 @@ Mudar a ventoinha, usar o limite e fazer o teste de estresse exigem o app aberto
 
 O app não abre nenhuma porta e não tem servidor, conta nem coleta de dados. Ele só acessa:
 
-| Quem                                     | Quando                                                                     | O que envia                                  |
-| ---------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------- |
-| GitHub                                   | Ao abrir e a cada 12 horas, para saber se há versão nova. Dá para desligar | Nada além do pedido                          |
-| `1.1.1.1` e `8.8.8.8`                    | Aba Rede e Vigia, para medir a conexão                                     | Ping e uma consulta de DNS                   |
-| Windows Update e winget                  | Abas Atualizações e Otimização, e Vigia                                    | O que o Windows já envia                     |
-| [endoflife.date](https://endoflife.date) | Aba Atualizações e Vigia                                                   | Só o nome da ferramenta, como `python`       |
-| Loja do VS Code                          | Aba Extensões                                                              | O nome das extensões instaladas              |
-| Have I Been Pwned                        | Quando você confere senhas, e a Vigia com as senhas abertas                | 5 caracteres do código da senha, nunca ela   |
-| XposedOrNot                              | Quando você confere um e-mail, e a Vigia uma vez por semana                | O e-mail que você digitou                    |
-| VirusTotal, AbuseIPDB e sites de drivers | Só quando você clica. Abrem no navegador                                   | O código do arquivo ou o IP. Nunca o arquivo |
+| Quem                                                                                 | Quando                                                                     | O que envia                                  |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | -------------------------------------------- |
+| GitHub                                                                               | Ao abrir e a cada 12 horas, para saber se há versão nova. Dá para desligar | Nada além do pedido                          |
+| `1.1.1.1` e `8.8.8.8`                                                                | Aba Rede e Vigia, para medir a conexão                                     | Ping e uma consulta de DNS                   |
+| Windows Update e winget                                                              | Abas Atualizações e Otimização, e Vigia                                    | O que o Windows já envia                     |
+| [endoflife.date](https://endoflife.date)                                             | Aba Atualizações e Vigia                                                   | Só o nome da ferramenta, como `python`       |
+| Loja do VS Code                                                                      | Aba Extensões                                                              | O nome das extensões instaladas              |
+| Have I Been Pwned (consulta gratuita de senhas)                                      | Quando você confere senhas, e a Vigia com as senhas abertas                | 5 caracteres do código da senha, nunca ela   |
+| XposedOrNot (vazamentos de e-mail, porque no Have I Been Pwned essa consulta é paga) | Quando você confere um e-mail, e a Vigia uma vez por semana                | O e-mail que você digitou                    |
+| VirusTotal, AbuseIPDB e sites de drivers                                             | Só quando você clica. Abrem no navegador                                   | O código do arquivo ou o IP. Nunca o arquivo |
+| [RDAP](https://rdap.org) e DNS                                                       | Aba Firewall, para até 10 endereços da internet que o firewall barrou      | O endereço IP de quem tentou entrar          |
+| Google                                                                               | Só no botão Pesquisar da aba Segurança                                     | O nome do programa                           |
 
 ## Como o backup funciona
 
