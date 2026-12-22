@@ -28,7 +28,10 @@ const TAREFAS: Record<TarefaVigia, [string, string]> = {
 		'Vazamentos de dados',
 		'Uma vez por semana, confere os e-mails da aba Senhas. As senhas só são conferidas se estiverem abertas.',
 	],
-	atualizacoes: ['Atualizações importantes', 'Uma vez por dia, ou a cada 12 horas no ritmo contínuo.'],
+	atualizacoes: [
+		'Atualizações do Windows e dos programas',
+		'Uma vez por dia, ou a cada 12 horas no ritmo contínuo. A versão do próprio PC Cleaner é em Configurações.',
+	],
 };
 
 const quando = (ms: number) => new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });

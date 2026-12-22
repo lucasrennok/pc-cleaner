@@ -98,8 +98,19 @@ export function Configuracoes() {
 				</Campo>
 
 				<h2>Versões do app</h2>
-				<Campo nome="Procurar versão nova" texto="Pergunta ao GitHub a cada 12 horas. O app só avisa: quem baixa e instala é você.">
+				<Campo
+					nome="Procurar versão nova do PC Cleaner"
+					texto="Pergunta ao GitHub a cada 12 horas. O app só avisa: quem baixa e instala é você."
+				>
 					<input type="checkbox" checked={c.procurarVersoes} onChange={(e) => mudar({ procurarVersoes: e.target.checked })} />
+				</Campo>
+
+				<h2>Links</h2>
+				<Campo nome="Abrir páginas em" texto="Se o seu navegador abre cada página duas vezes, mude para o Edge só aqui no app.">
+					<select value={c.navegador} onChange={(e) => mudar({ navegador: e.target.value as Config['navegador'] })}>
+						<option value="padrao">Navegador padrão</option>
+						<option value="edge">Microsoft Edge</option>
+					</select>
 				</Campo>
 
 				<h2>Janela</h2>
