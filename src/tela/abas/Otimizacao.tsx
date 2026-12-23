@@ -1,10 +1,11 @@
 import { Download, ExternalLink, Gamepad2, Info, TriangleAlert, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { tamanho } from '../../compartilhado/formato.ts';
-import type { AcaoPrograma, Ajuste, EstadoJogo, PlanoDeEnergia, ProgramaPesado } from '../../compartilhado/tipos.ts';
+import type { AcaoPrograma, Ajuste, Dica, EstadoJogo, PlanoDeEnergia, ProgramaPesado } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
 import { Cabecalho, Campo, Conteudo, Dialogo, Etiqueta, PedirAdmin, Secao, useOrdem } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
+import { MedidorDeFps, PlacaPorJogo } from './Fps.tsx';
 
 const hora = (ms: number) => new Date(ms).toLocaleTimeString('pt-BR', { timeStyle: 'short' });
 const PRAZOS: [number, string][] = [
@@ -270,8 +271,9 @@ function Ajustes({ itens }: { itens: Ajuste[] }) {
 			{itens.map((a) => (
 				<div key={a.id} className="linha">
 					<div className="linha-texto">
-						<strong>{a.nome}</strong>
+						<strong>{a.nome}</strong> {a.ganhoPequeno && <Etiqueta tom="calmo">Ganho pequeno</Etiqueta>}
 						<p>{a.explicacao}</p>
+						{a.alerta && !a.pronto && <p className="texto-atencao">{a.alerta}</p>}
 					</div>
 					{a.pronto && <Etiqueta tom="certo">{a.mudado ? 'Mudado pelo app' : 'Já está assim'}</Etiqueta>}
 					{a.podeNoJogo && (!a.pronto || a.noJogo) && (
@@ -313,6 +315,7 @@ function Ajustes({ itens }: { itens: Ajuste[] }) {
 					}
 				>
 					<p>{fazendo.a.explicacao}</p>
+					{fazendo.acao === 'aplicar' && fazendo.a.alerta && <p className="texto-perigo">{fazendo.a.alerta}</p>}
 					{fazendo.acao === 'aplicar' && <p>O app guarda como estava antes. Você pode voltar por aqui quando quiser.</p>}
 					{fazendo.a.reiniciar && <p>Só vale depois de reiniciar o PC.</p>}
 				</Dialogo>
@@ -500,6 +503,22 @@ function Drivers() {
 	);
 }
 
+function Dicas({ titulo, itens }: { titulo: string; itens: Dica[] }) {
+	return (
+		<Secao titulo={titulo} conta={itens.length}>
+			{itens.map((x) => (
+				<div key={x.nome} className="linha">
+					{x.tom === 'atencao' ? <TriangleAlert size={18} className="texto-atencao" /> : <Info size={18} className="fraco" />}
+					<div className="linha-texto">
+						<strong>{x.nome}</strong>
+						<p>{x.texto}</p>
+					</div>
+				</div>
+			))}
+		</Secao>
+	);
+}
+
 export function Otimizacao() {
 	const { dados } = useLoja();
 	const d = dados.otimizacao;
@@ -508,26 +527,17 @@ export function Otimizacao() {
 			<Cabecalho
 				titulo="Otimização"
 				texto="Deixa o PC livre para o jogo. Tudo o que o app muda aqui pode voltar como era."
-				chaves={['otimizacao']}
+				chaves={['otimizacao', 'placas']}
 			/>
 			<ModoJogo />
+			<MedidorDeFps />
 			<Conteudo chave="otimizacao" dados={d && [d]} vazio="">
 				{d && (
 					<>
 						{d.energia && <Energia e={d.energia} ajuste={d.ajustes.find((a) => a.id === 'energia')} />}
-						{d.dicas.length > 0 && (
-							<Secao titulo="O que mais faz diferença neste PC" conta={d.dicas.length}>
-								{d.dicas.map((x) => (
-									<div key={x.nome} className="linha">
-										{x.tom === 'atencao' ? <TriangleAlert size={18} className="texto-atencao" /> : <Info size={18} className="fraco" />}
-										<div className="linha-texto">
-											<strong>{x.nome}</strong>
-											<p>{x.texto}</p>
-										</div>
-									</div>
-								))}
-							</Secao>
-						)}
+						<PlacaPorJogo />
+						{d.estabilidade.length > 0 && <Dicas titulo="O que pode travar ou fechar seus jogos" itens={d.estabilidade} />}
+						{d.dicas.length > 0 && <Dicas titulo="O que mais faz diferença neste PC" itens={d.dicas} />}
 						<Programas itens={d.programas} />
 						<Ajustes itens={d.ajustes.filter((a) => a.id !== 'energia' || !d.energia)} />
 					</>
