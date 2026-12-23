@@ -14,11 +14,13 @@ if ($e.pacote) {
 $raiz = Split-Path $e.chave
 if ($raizesUninstall -notcontains $raiz) { Responder $false 'Chave invalida' }
 $p = Get-ItemProperty -LiteralPath $e.chave
+# Qualquer programa consegue escrever em HKCU. Rodar dali como administrador daria os poderes do app a um comando forjado.
+if ($e.administrador -and $raiz -like 'HKCU:*' -and $p.WindowsInstaller -ne 1) { Responder $false 'Foi instalado so para a sua conta. Abra o PC Cleaner sem administrador para desinstalar.' }
 if (-not $p.UninstallString) { Responder $false 'Este programa nao informa como desinstalar. Use as Configuracoes do Windows.' }
 try {
     $id = Split-Path $e.chave -Leaf
     if ($p.WindowsInstaller -eq 1 -and $id -match '^\{[0-9A-Fa-f-]{36}\}$') {
-        $r = Start-Process msiexec.exe -ArgumentList "/x $id" -Wait -PassThru -ErrorAction Stop
+        $r = Start-Process ([IO.Path]::Combine([Environment]::SystemDirectory, 'msiexec.exe')) -ArgumentList "/x $id" -Wait -PassThru -ErrorAction Stop
     }
     else {
         $cmd = [Environment]::ExpandEnvironmentVariables($p.UninstallString).Trim()

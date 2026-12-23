@@ -75,8 +75,10 @@ import {
 	type Contadores,
 	type Trafego,
 } from './rede.ts';
+import { lerJsonDe } from './resposta.ts';
 import type { Exclusivo } from './travas.ts';
 import { atualizarTodasExtensoes, instalarExtensao } from './vscode.ts';
+import { caminhoDoWinget } from './winget.ts';
 
 export interface ContextoProtecao {
 	administrador: boolean;
@@ -171,7 +173,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 
 	async function analisarAmeacas(): Promise<AnaliseAmeacas> {
 		ctx.avisar('Conferindo a assinatura dos programas');
-		const d = await script<AmeacasBrutas>('ameacas', { baixados: pastas.baixados, mesa: pastas.mesa });
+		const d = await script<AmeacasBrutas>('ameacas', { baixados: pastas.baixados, mesa: pastas.mesa, temp: pastas.temp });
 		ameacas.clear();
 		const itens = lista(d.itens);
 		return {
@@ -293,7 +295,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		if (ja) return ja;
 		try {
 			const r = await fetch(`https://rdap.org/ip/${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(10_000) });
-			const d = lerDono(await r.json());
+			const d = lerDono(await lerJsonDe(r));
 			if (r.ok) donos.set(ip, d);
 			return d;
 		} catch {
@@ -536,7 +538,14 @@ export function criarProtecao(ctx: ContextoProtecao) {
 
 	// ---------- Atualizações ----------
 
-	const winget = () => path.join(pastas.local, 'Microsoft', 'WindowsApps', 'winget.exe');
+	const winget = () => caminhoDoWinget(ctx.administrador);
+	async function noWinget(args: string[]) {
+		const r = await rodar(winget(), args);
+		// O original, fora do pacote dele, pode não achar uma biblioteca do Windows.
+		if (r.codigo >>> 0 === 0xc0000135)
+			throw new Esperado('O winget não abriu como administrador neste PC. Abra o PC Cleaner sem administrador.');
+		return r;
+	}
 
 	async function analisarAtualizacoes(): Promise<AnaliseAtualizacoes> {
 		const itens: { item: Omit<Atualizacao, 'id'>; pacote?: string }[] = [];
@@ -572,7 +581,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 			}),
 			tentar('Programas', async () => {
 				await conferirFonte();
-				const { saida } = await rodar(winget(), ['upgrade', '--source', 'winget', '--disable-interactivity']);
+				const { saida } = await noWinget(['upgrade', '--source', 'winget', '--disable-interactivity']);
 				for (const p of lerWinget(saida)) {
 					const inteiro = !p.id.endsWith('…');
 					const importante = ehExposto(p.nome) || ehExposto(p.id);
@@ -599,7 +608,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 					[...new Set(versoes.map((v) => v.produto))].map(async (produto) => {
 						const r = await fetch(`https://endoflife.date/api/v1/products/${produto}/`, { signal: AbortSignal.timeout(15_000) });
 						if (!r.ok) throw new Error(`endoflife.date respondeu ${r.status}`);
-						respostas.set(produto, ((await r.json()) as { result: { releases: Lancamento[] } }).result.releases);
+						respostas.set(produto, ((await lerJsonDe(r)) as { result: { releases: Lancamento[] } }).result.releases);
 					}),
 				);
 				for (const v of versoes) {
@@ -624,7 +633,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 
 	/** Se alguém trocou o endereço do catálogo, o winget poderia baixar programas falsos. */
 	async function conferirFonte() {
-		const outra = fonteTrocada((await rodar(winget(), ['source', 'list'])).saida);
+		const outra = fonteTrocada((await noWinget(['source', 'list'])).saida);
 		if (outra)
 			throw new Error(
 				`O catálogo do winget foi trocado para ${outra}. Para voltar ao da Microsoft, rode como administrador: winget source reset --force`,
@@ -635,15 +644,15 @@ export function criarProtecao(ctx: ContextoProtecao) {
 	const fila = criarFila({
 		exclusivo: ctx.exclusivo,
 		instalar: (pacote, aoFalar) =>
-			iniciar(winget(), ['upgrade', ...comPacote(pacote), '--accept-package-agreements', '--accept-source-agreements'], aoFalar),
+			iniciar(winget(), ['upgrade', ...comPacote(pacote), '--accept-package-agreements', '--accept-source-agreements'], { aoFalar }),
 		versaoInstalada: async (pacote) => {
 			// Dá tempo de o instalador interrompido soltar o que estava usando.
 			await esperar(2000);
-			const { codigo, saida } = await rodar(winget(), ['list', ...comPacote(pacote)]);
+			const { codigo, saida } = await noWinget(['list', ...comPacote(pacote)]);
 			return versaoQueFicou(codigo, saida, pacote);
 		},
 		instalarVersao: async (pacote, versao) => {
-			const { codigo, saida } = await rodar(winget(), [
+			const { codigo, saida } = await noWinget([
 				'install',
 				...comPacote(pacote),
 				'--version',
@@ -679,7 +688,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 	async function origemAtualizacao(id: string): Promise<OrigemAtualizacao> {
 		const { pacote } = pegar(id, atualizacoes);
 		if (!pacote) throw new Esperado('Esta atualização não passa pelo app');
-		return lerOrigem((await rodar(winget(), ['show', ...comPacote(pacote)])).saida);
+		return lerOrigem((await noWinget(['show', ...comPacote(pacote)])).saida);
 	}
 
 	/** A procura completa olha dentro dos programas abertos e demora mais, então a vigia usa a curta. */
