@@ -1,5 +1,6 @@
 # Diz qual programa esta na frente e se ele ocupa a tela toda. So escreve quando muda. Sai quando o app fecha.
 $ErrorActionPreference = 'SilentlyContinue'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;

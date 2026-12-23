@@ -1,6 +1,7 @@
 # Fica aberto enquanto o app acompanha as temperaturas. Recebe um pedido JSON por linha e responde com uma leitura.
 # Se o app fechar, travar ou parar de pedir por 15 segundos, a ventoinha e o clock voltam ao automatico.
 $ErrorActionPreference = 'SilentlyContinue'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 Add-Type -ErrorAction Stop -ReferencedAssemblies System.Core -TypeDefinition @'
 using System;
 using System.IO.MemoryMappedFiles;

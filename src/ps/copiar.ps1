@@ -1,5 +1,6 @@
 # Copia o texto recebido pela entrada padrao sem deixar no historico (Win+V) nem na nuvem.
 $ErrorActionPreference = 'Stop'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 Add-Type -AssemblyName System.Windows.Forms
 $t = (New-Object IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)).ReadToEnd()
 $d = New-Object Windows.Forms.DataObject

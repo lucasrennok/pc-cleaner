@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { ambienteDosFilhos } from './ambiente.ts';
 import { pastas } from './caminhos.ts';
 import { codigosDoPacote, conferirScript } from './integridade.ts';
 import type { Movido } from './backup.ts';
 import type { ResultadoIsca } from '../compartilhado/tipos.ts';
 import type { Medida, Varredura } from './disco.ts';
 import type { ExtensaoLida } from './extensoes-lidas.ts';
+import { dadosDoSelo } from './selo.ts';
 import type { Pedido } from './trabalhador.ts';
 
 interface Respostas {
@@ -26,7 +27,7 @@ type RespostaDe<P extends Pedido> = Respostas[P['tipo']];
 /** Lê e muda o disco em outra thread. */
 export function noTrabalhador<P extends Pedido>(pedido: P, avisar: (texto: string) => void = () => {}): Promise<RespostaDe<P>> {
 	return new Promise((resolver, rejeitar) => {
-		const w = new Worker(pastas.trabalhador, { workerData: { pedido, pastas } });
+		const w = new Worker(pastas.trabalhador, { workerData: { pedido, pastas, selo: dadosDoSelo() } });
 		w.on('message', (m: { progresso?: string; resultado?: RespostaDe<P>; erro?: string }) => {
 			if (m.erro) rejeitar(new Error(m.erro));
 			if (m.progresso) avisar(m.progresso);
@@ -43,15 +44,30 @@ export interface Processo {
 	parar(): Promise<void>;
 }
 
-export function iniciar(programa: string, args: string[], aoFalar: (texto: string) => void = () => {}, verbatim = false): Processo {
-	const p = spawn(programa, args, { windowsHide: true, windowsVerbatimArguments: verbatim, stdio: ['ignore', 'pipe', 'pipe'] });
+export interface OpcoesDeProcesso {
+	aoFalar?: (texto: string) => void;
+	verbatim?: boolean;
+	/** Vai pela entrada padrão. */
+	entrada?: string;
+	/** Só o que é do Windows no caminho e nos módulos. */
+	restrito?: boolean;
+}
+export function iniciar(programa: string, args: string[], o: OpcoesDeProcesso = {}): Processo {
+	const p = spawn(programa, args, {
+		windowsHide: true,
+		windowsVerbatimArguments: o.verbatim === true,
+		env: ambienteDosFilhos(o.restrito === true),
+		stdio: [o.entrada === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+	});
+	p.stdin?.on('error', () => {});
+	p.stdin?.end(o.entrada);
 	let saida = '';
 	const fim = new Promise<{ codigo: number; saida: string }>((resolver, rejeitar) => {
-		for (const s of [p.stdout, p.stderr]) {
+		for (const s of [p.stdout!, p.stderr!]) {
 			s.setEncoding('utf8');
 			s.on('data', (d: string) => {
 				saida += d;
-				aoFalar(d);
+				o.aoFalar?.(d);
 			});
 		}
 		p.on('error', rejeitar);
@@ -68,7 +84,7 @@ export function iniciar(programa: string, args: string[], aoFalar: (texto: strin
 	};
 }
 
-export const rodar = (programa: string, args: string[], verbatim = false) => iniciar(programa, args, undefined, verbatim).fim;
+export const rodar = (programa: string, args: string[], verbatim = false) => iniciar(programa, args, { verbatim }).fim;
 
 /** O PowerShell 5.1 às vezes grava uma lista como { value: [...], Count: n }. Desfaz isso. */
 export function desembrulhar(v: unknown): unknown {
@@ -94,61 +110,57 @@ export function caminhoDoScript(nome: string): string {
 const MIN = 60_000;
 /** Só os que leem. Um que muda o PC, ou que espera a pessoa em uma janela, nunca é interrompido no meio. */
 const PRAZO: Record<string, number> = { 'windows-update': 20 * MIN, drivers: 20 * MIN, ameacas: 15 * MIN, vigiados: 15 * MIN };
+/** O que estes abrem herda o ambiente, e um instalador precisa do normal. */
+const ABRE_PROGRAMAS = new Set(['desinstalar', 'programas-jogo', 'reabrir-admin']);
 const SEM_PRAZO = new Set([
 	'ajustes',
 	'desinstalar',
 	'encerrar',
 	'firewall-aplicar',
 	'placa-jogo',
+	'ponto-restauracao',
 	'programas-jogo',
 	'reabrir-admin',
 	'registro-aplicar',
+	'selo',
 ]);
 export const prazoDe = (nome: string) => (SEM_PRAZO.has(nome) ? null : (PRAZO[nome] ?? 5 * MIN));
 
+/** O comum.ps1 escreve a resposta assim, para o que outro comando disser no meio não atrapalhar. */
+const RESPOSTA = /<<PCC:([A-Za-z0-9+/=]*)>>/g;
+
 /**
- * Roda um dos scripts de src/ps. A entrada e a saída passam por arquivos JSON, e não pela linha de
- * comando, para nomes de programas e caminhos nunca serem interpretados como comando.
+ * Roda um dos scripts de src/ps. A entrada e a saída são JSON pelos canais do próprio processo. Não passam pela linha de
+ * comando, para nomes nunca serem lidos como comando, nem por arquivos, que outro programa poderia trocar no caminho.
  */
 export async function script<T>(nome: string, entrada: unknown = null): Promise<T> {
-	const base = path.join(pastas.dados, `tmp-${randomUUID()}`);
-	const arqEntrada = `${base}-entrada.json`;
-	const arqSaida = `${base}-saida.json`;
-	let relogio: NodeJS.Timeout | undefined;
+	const p = iniciar(
+		powershell(),
+		['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', caminhoDoScript(nome), '-Entrada', 'canal', '-Saida', 'canal'],
+		{ entrada: JSON.stringify(entrada), restrito: !ABRE_PROGRAMAS.has(nome) },
+	);
+	const prazo = prazoDe(nome);
 	let passou = false;
+	// Uma parte do Windows pode travar e nunca responder. Sem isto, a análise ficaria rodando para sempre.
+	const relogio =
+		prazo === null
+			? undefined
+			: setTimeout(() => {
+					passou = true;
+					void p.parar();
+				}, prazo);
 	try {
-		fs.writeFileSync(arqEntrada, JSON.stringify(entrada));
-		const p = iniciar(powershell(), [
-			'-NoProfile',
-			'-NonInteractive',
-			'-ExecutionPolicy',
-			'Bypass',
-			'-File',
-			caminhoDoScript(nome),
-			'-Entrada',
-			arqEntrada,
-			'-Saida',
-			arqSaida,
-		]);
-		const prazo = prazoDe(nome);
-		// Uma parte do Windows pode travar e nunca responder. Sem isto, a análise ficaria rodando para sempre.
-		if (prazo)
-			relogio = setTimeout(() => {
-				passou = true;
-				void p.parar();
-			}, prazo);
 		const { codigo, saida } = await p.fim;
 		if (passou) throw new Error(`O Windows demorou demais para responder (${nome}). Tente de novo ou reinicie o PC.`);
-		if (!fs.existsSync(arqSaida)) throw new Error(`O script ${nome} falhou (código ${codigo}): ${saida.trim().slice(0, 1000)}`);
-		return desembrulhar(JSON.parse(fs.readFileSync(arqSaida, 'utf8'))) as T;
+		const resposta = [...saida.matchAll(RESPOSTA)].at(-1)?.[1];
+		if (resposta === undefined) throw new Error(`O script ${nome} falhou (código ${codigo}): ${saida.trim().slice(0, 1000)}`);
+		return desembrulhar(JSON.parse(Buffer.from(resposta, 'base64').toString('utf8'))) as T;
 	} finally {
 		clearTimeout(relogio);
-		fs.rmSync(arqEntrada, { force: true });
-		fs.rmSync(arqSaida, { force: true });
 	}
 }
 
-/** Se o PC desligou no meio de uma leitura, o arquivo de passagem ficou para trás. */
+/** Versões antigas passavam os dados por arquivos, que podem ter ficado para trás. */
 export function limparPassagem() {
 	try {
 		for (const n of fs.readdirSync(pastas.dados))

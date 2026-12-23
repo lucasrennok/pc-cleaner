@@ -14,8 +14,9 @@ import {
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG_PADRAO, type Api, type Config, type Destino } from '../compartilhado/tipos.ts';
+import { CONFIG_PADRAO, TAMANHOS, type Api, type Config, type Destino } from '../compartilhado/tipos.ts';
 import { criarAbridor } from './abrir-site.ts';
+import { criarOficina, fecharOficina, firmarPastas, opcaoPerigosa } from './ambiente.ts';
 import { criarAparelhos } from './aparelhos.ts';
 import { criarArquivosVigiados } from './arquivos-vigiados.ts';
 import { carregar } from './carga.ts';
@@ -36,10 +37,13 @@ import { registrarErro, registrarInfo, textoDoErro } from './log.ts';
 import { criarDesempenho } from './operacoes-desempenho.ts';
 import { criarProtecao } from './operacoes-protecao.ts';
 import { criarOperacoes } from './operacoes.ts';
+import type { DiscoBruto } from './saude-discos.ts';
 import { criarHardwareFalso } from './sensores-falsos.ts';
 import type { PedidoSensor, RespostaSensor } from './termica.ts';
+import { usarSelo } from './selo.ts';
 import { criarTravas } from './travas.ts';
 import { criarProcuraDeVersao, paginaDaVersao } from './versao.ts';
+import { vscodeComoAdministrador } from './vscode.ts';
 import { criarVigia, type Retrato } from './vigia.ts';
 
 // Fora do Windows, ou com --demo, o app mostra dados inventados e não mexe em nada.
@@ -49,6 +53,10 @@ const demonstracao = process.platform !== 'win32' || process.argv.includes('--de
 // nos endereços listados no README.
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
 app.commandLine.appendSwitch('no-proxy-server');
+
+// Uma opção na linha de comando não pode abrir a tela por fora nem trocar partes do app.
+if (app.isPackaged && opcaoPerigosa(process.argv.slice(1))) app.exit(1);
+if (process.platform === 'win32') firmarPastas();
 
 app.setPath('userData', demonstracao ? path.join(app.getPath('temp'), 'pc-cleaner-demo') : path.join(pastas.local, 'PC Cleaner'));
 pastas.dados = app.getPath('userData');
@@ -86,6 +94,18 @@ const FUNDO = { escuro: '#14222b', claro: '#f2f5f6' };
 const aplicarTema = (c: Config) => {
 	nativeTheme.themeSource = c.tema === 'sistema' ? 'system' : c.tema === 'claro' ? 'light' : 'dark';
 };
+
+const aplicarTamanho = () => janela?.webContents.setZoomFactor(lerConfig().tamanho / 100);
+/** Ctrl com +, - ou 0, como nos navegadores. A escolha fica guardada. */
+function mudarTamanho(e: Electron.Event, t: Electron.Input) {
+	if (t.type !== 'keyDown' || !t.control || t.alt || !['+', '=', '-', '0'].includes(t.key)) return;
+	e.preventDefault();
+	const i = TAMANHOS.findIndex((x) => x === lerConfig().tamanho);
+	const novo = t.key === '0' ? 100 : TAMANHOS[Math.min(TAMANHOS.length - 1, Math.max(0, i + (t.key === '-' ? -1 : 1)))]!;
+	gravarConfig({ tamanho: novo });
+	aplicarTamanho();
+	janela?.webContents.send('config');
+}
 
 /** Com versão nova, o ícone da barra de tarefas e o do relógio ganham um ponto. */
 let temVersaoNova = false;
@@ -143,6 +163,8 @@ function abrirJanela() {
 	});
 	janela.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 	janela.webContents.on('will-navigate', (e) => e.preventDefault());
+	janela.webContents.on('before-input-event', mudarTamanho);
+	janela.webContents.on('did-finish-load', aplicarTamanho);
 	// Se a tela cair, por falta de memória ou defeito do driver de vídeo, abre outra no lugar da janela em branco.
 	janela.webContents.on('render-process-gone', (_e, d) => {
 		if (d.reason === 'clean-exit' || saindo) return;
@@ -193,8 +215,17 @@ async function iniciar() {
 		});
 	limparPassagem();
 	const administrador = await ehAdministrador();
+	vscodeComoAdministrador(administrador);
+	usarSelo(null, administrador);
+	if (administrador) {
+		await criarOficina(rodar).catch((erro) => registrarErro('proteger a pasta de trabalho', erro));
+		await script<{ selo: string }>('selo').then(
+			(r) => usarSelo(Buffer.from(r.selo, 'base64'), true),
+			(erro) => registrarErro('ler o selo dos backups', erro),
+		);
+	}
 	const { exclusivo } = criarTravas();
-	const { op, caminhoDoItem, cuidarDosVencidos, analises } = criarOperacoes({ administrador, avisar, exclusivo });
+	const { op, pontoDeRestauracao, caminhoDoItem, cuidarDosVencidos, analises } = criarOperacoes({ administrador, avisar, exclusivo });
 	const abrirSite = criarAbridor({
 		administrador,
 		abrir: (url) => shell.openExternal(url),
@@ -260,10 +291,12 @@ async function iniciar() {
 		notificar,
 		anotar: anotarEvento,
 		analises,
+		pontoDeRestauracao,
 	});
 	encerrar = async () => {
 		await protegidos.encerrar();
 		if (!demonstracao) await desempenho.encerrar();
+		fecharOficina();
 	};
 
 	const vigia = criarVigia({
@@ -282,6 +315,7 @@ async function iniciar() {
 		avisoPlaca: desempenho.avisoPlaca,
 		vigiarArquivos: vigiados.vigiar,
 		vigiarAparelhos: aparelhos.vigiar,
+		lerDiscos: async () => [await script<DiscoBruto[] | DiscoBruto>('saude-discos')].flat(),
 		anotar: anotarEvento,
 		notificar,
 	});
@@ -381,6 +415,7 @@ async function iniciar() {
 
 	function aplicarConfig(c: Config) {
 		aplicarTema(c);
+		aplicarTamanho();
 		if (!demonstracao) {
 			ajustarInicio(c);
 			vigia.ajustar();
@@ -486,6 +521,8 @@ async function iniciar() {
 		const conferir = () => void procurarVersao().catch((erro) => registrarInfo(`versão nova: ${textoDoErro(erro)}`));
 		conferir();
 		setInterval(conferir, 3_600_000);
+		protegidos.conferirCopia();
+		setInterval(protegidos.conferirCopia, 600_000);
 		desempenho.recuperar().catch((erro) => registrarErro('desfazer o modo jogo', erro));
 	}
 	if (!process.argv.includes('--oculto') || !bandeja) abrirJanela();

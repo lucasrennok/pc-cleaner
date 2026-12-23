@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { ambienteDosFilhos } from './ambiente.ts';
 import { caminhoDoScript, powershell } from './executar.ts';
 import { registrarErro } from './log.ts';
 
@@ -8,6 +9,7 @@ import { registrarErro } from './log.ts';
 const abrir = (nome: string) =>
 	spawn(powershell(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', caminhoDoScript(nome)], {
 		windowsHide: true,
+		env: ambienteDosFilhos(true),
 		stdio: ['pipe', 'pipe', 'pipe'],
 	});
 
