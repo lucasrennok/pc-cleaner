@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CofreAntigo, EstadoCofre, OpcoesSenha, Senha, SenhaNova } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
-import { gravarInteiro } from './guardar.ts';
+import { gravarInteiro, lerAte } from './guardar.ts';
 import { chaveDaConta, chaveSemSenha, type ContaImportada } from './importar-senhas.ts';
 import { Esperado } from './log.ts';
 
@@ -229,10 +229,9 @@ export function criarCofre(
 	const lerItens = (chave: Buffer, a: Arquivo) => JSON.parse(abrir(chave, a.itens, 'itens').toString('utf8')) as Item[];
 
 	function lerCopia(origem: string): Arquivo {
-		if (fs.statSync(origem).size > MAIOR_COPIA) throw new Error('O arquivo não é uma cópia de senhas do PC Cleaner');
 		let bruto: unknown;
 		try {
-			bruto = JSON.parse(fs.readFileSync(origem, 'utf8'));
+			bruto = JSON.parse(lerAte(origem, MAIOR_COPIA));
 		} catch {
 			throw new Error('O arquivo não é uma cópia de senhas do PC Cleaner');
 		}

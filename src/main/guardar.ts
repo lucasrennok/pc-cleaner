@@ -16,6 +16,17 @@ export function gravarInteiro(arquivo: string, texto: string) {
 	fs.renameSync(novo, arquivo);
 }
 
+/** Lê um arquivo escolhido pela pessoa. Mede e lê o mesmo arquivo aberto, para ele não ser trocado entre as duas coisas. */
+export function lerAte(arquivo: string, maximo: number): string {
+	const d = fs.openSync(arquivo, 'r');
+	try {
+		if (fs.fstatSync(d).size > maximo) throw new Error('O arquivo é grande demais');
+		return fs.readFileSync(d, 'utf8');
+	} finally {
+		fs.closeSync(d);
+	}
+}
+
 /** Cadeado ligado à conta do Windows, para o que é pessoal mas precisa ser lido com as senhas trancadas. */
 interface Cadeado {
 	fechar(texto: string): string;

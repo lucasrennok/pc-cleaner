@@ -35,6 +35,8 @@ export function temPalavra(texto: string, palavra: string): boolean {
 /** Em UTF-16, há um zero entre as letras. */
 const lerTexto = (b: Buffer) => b.toString('latin1').replaceAll('\0', '');
 
+const mudouDepois = (arquivo: string, desde: number) => fs.lstatSync(arquivo).mtimeMs >= desde;
+
 export function procurarIsca(f: {
 	palavra: string;
 	desde: number;
@@ -70,12 +72,16 @@ export function procurarIsca(f: {
 				continue;
 			}
 			try {
-				const st = fs.lstatSync(p);
-				if (st.mtimeMs < f.desde || !st.size || DO_WINDOWS.test(p)) continue;
-				// O que acabou de ser gravado fica no fim do arquivo.
-				const b = Buffer.alloc(Math.min(st.size, PARTE));
+				// Abrir todos os arquivos do PC demoraria demais, então a data já descarta quase todos.
+				if (DO_WINDOWS.test(p) || !mudouDepois(p, f.desde)) continue;
 				const d = fs.openSync(p, 'r');
+				let b: Buffer;
 				try {
+					// O tamanho vem do arquivo já aberto, que pode ter crescido ou sido trocado desde a data.
+					const st = fs.fstatSync(d);
+					if (!st.isFile() || !st.size) continue;
+					// O que acabou de ser gravado fica no fim do arquivo.
+					b = Buffer.alloc(Math.min(st.size, PARTE));
 					fs.readSync(d, b, 0, b.length, st.size - b.length);
 				} finally {
 					fs.closeSync(d);

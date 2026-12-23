@@ -15,6 +15,7 @@ import type {
 import { pastas } from './caminhos.ts';
 import { criarCofre, gerarSenha } from './cofre.ts';
 import { enviarTexto } from './conversa.ts';
+import { lerAte } from './guardar.ts';
 import { lerContas } from './importar-senhas.ts';
 import { Esperado, registrarErro } from './log.ts';
 import { criarTermica, type FerramentasTermicas } from './termica.ts';
@@ -186,8 +187,7 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 			const { filePaths } = j ? await dialog.showOpenDialog(j, opcoes) : await dialog.showOpenDialog(opcoes);
 			const arquivo = filePaths[0];
 			if (!arquivo) return null;
-			if (fs.statSync(arquivo).size > 20 * 1024 * 1024) throw new Error('O arquivo é grande demais para ser uma lista de senhas');
-			const { contas, invalidas } = lerContas(fs.readFileSync(arquivo, 'utf8'));
+			const { contas, invalidas } = lerContas(lerAte(arquivo, 20 * 1024 * 1024));
 			const r = cofre.importar(contas);
 			importado = arquivo;
 			return { arquivo, invalidas, ...r };
@@ -195,7 +195,13 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 		apagarImportado: async () => {
 			if (!importado) throw new Esperado('Não há arquivo importado para apagar');
 			// Escreve por cima antes de apagar. Em SSD não é garantia, mas não custa.
-			fs.writeFileSync(importado, Buffer.alloc(fs.statSync(importado).size));
+			const d = fs.openSync(importado, 'r+');
+			try {
+				fs.writeSync(d, Buffer.alloc(fs.fstatSync(d).size));
+				fs.fsyncSync(d);
+			} finally {
+				fs.closeSync(d);
+			}
 			fs.rmSync(importado);
 			importado = null;
 		},
