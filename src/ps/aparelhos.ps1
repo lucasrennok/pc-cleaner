@@ -1,5 +1,6 @@
 # So pergunta. Quem sao os aparelhos da rede: MAC, nome e o que eles contam de si mesmos.
 # Entrada: locais (enderecos da rede de casa) e nomes (todos os que podem ter um nome).
+# Com varrer, pergunta primeiro a todos os locais e so procura o nome de quem existe.
 param([string]$Entrada, [string]$Saida)
 . "$PSScriptRoot\comum.ps1"
 $e = Ler-Entrada $Entrada
@@ -8,7 +9,19 @@ function So-Enderecos($lista) { $ip = $null; @(foreach ($i in @($lista)) { if ($
 $locais = So-Enderecos $e.locais
 # Tudo ao mesmo tempo, porque quem esta desligado demora para nao responder
 $pings = @(foreach ($ip in $locais) { [pscustomobject]@{ ip = $ip.ToString(); t = (New-Object Net.NetworkInformation.Ping).SendPingAsync($ip, 1000) } })
-$buscas = @(foreach ($ip in So-Enderecos $e.nomes) { [pscustomobject]@{ ip = $ip.ToString(); t = [Net.Dns]::GetHostEntryAsync($ip) } })
+function Ler-Vizinhos {
+    Get-NetNeighbor | Where-Object { "$($_.State)" -notin 'Unreachable', 'Incomplete' -and $_.LinkLayerAddress -match '^([0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}$' -and $_.LinkLayerAddress -notmatch '^(00[-:]){5}00$|^(FF[-:]){5}FF$' } |
+        ForEach-Object { [pscustomobject]@{ ip = [string]$_.IPAddress; mac = [string]$_.LinkLayerAddress } }
+}
+$nomes = @($e.nomes)
+if ($e.varrer) {
+    $ate = [DateTime]::Now.AddSeconds(3)
+    while ([DateTime]::Now -lt $ate -and @($pings | Where-Object { -not $_.t.IsCompleted }).Count) { Start-Sleep -Milliseconds 100 }
+    $daqui = @{}
+    foreach ($ip in $locais) { $daqui[$ip.ToString()] = 1 }
+    $nomes = @(@(Ler-Vizinhos) | Where-Object { $daqui[$_.ip] } | ForEach-Object { $_.ip })
+}
+$buscas = @(foreach ($ip in So-Enderecos $nomes) { [pscustomobject]@{ ip = $ip.ToString(); t = [Net.Dns]::GetHostEntryAsync($ip) } })
 $upnp = @()
 # O proprio Windows faz a procura, entao o firewall nao pergunta nada
 if ($locais.Count) {
@@ -27,8 +40,7 @@ $rota = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Where-Object { $_.NextHop 
 Gravar-Saida $Saida ([pscustomobject]@{
     roteador = [string]$rota.NextHop
     # Depois dos pings, para a tabela ja ter quem respondeu
-    vizinhos = @(Get-NetNeighbor | Where-Object { "$($_.State)" -notin 'Unreachable', 'Incomplete' -and $_.LinkLayerAddress -match '^([0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}$' -and $_.LinkLayerAddress -notmatch '^(00[-:]){5}00$|^(FF[-:]){5}FF$' } |
-        ForEach-Object { [pscustomobject]@{ ip = [string]$_.IPAddress; mac = [string]$_.LinkLayerAddress } })
+    vizinhos = @(Ler-Vizinhos)
     nomes = @($buscas | Where-Object { "$($_.t.Status)" -eq 'RanToCompletion' } | ForEach-Object { [pscustomobject]@{ ip = $_.ip; nome = [string]$_.t.Result.HostName } })
     respondem = @($pings | Where-Object { "$($_.t.Status)" -eq 'RanToCompletion' -and "$($_.t.Result.Status)" -eq 'Success' } | ForEach-Object { $_.ip })
     upnp = @($upnp)

@@ -5,6 +5,7 @@ import type { MedidaRede, ProgramaNaRede } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
 import { Cabecalho, Conteudo, Dialogo, PedirAdmin, Secao, useOrdem } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
+import { Aparelhos } from './Aparelhos.tsx';
 
 const hora = (ms: number) => new Date(ms).toLocaleTimeString('pt-BR', { timeStyle: 'short' });
 const ms = (v: number | null | undefined) => (v === null || v === undefined ? 'Sem resposta' : `${v} ms`);
@@ -91,7 +92,11 @@ export function Rede() {
 
 	return (
 		<>
-			<Cabecalho titulo="Rede" texto="Mede a conexão, mostra quem está usando a internet e procura sinais de ataque." chaves={['rede']}>
+			<Cabecalho
+				titulo="Rede"
+				texto="Mede a conexão, mostra quem está usando a internet, quais aparelhos estão na sua rede e procura sinais de ataque."
+				chaves={['rede']}
+			>
 				{d && (
 					<button className="botao" aria-pressed={acompanhando} onClick={() => setAcompanhando(!acompanhando)}>
 						<Activity size={16} />
@@ -259,6 +264,7 @@ export function Rede() {
 					</>
 				)}
 			</Conteudo>
+			<Aparelhos />
 			{cortando && (
 				<Dialogo
 					titulo={`Cortar a internet de ${cortando.programa}?`}
