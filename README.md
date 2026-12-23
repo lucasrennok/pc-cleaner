@@ -213,4 +213,8 @@ O relatório e o log têm nomes de programas e pastas do seu PC. Cuidado ao comp
 
 ## Licença
 
-[MIT](LICENSE)
+Copyright (C) 2026 lucasrennok
+
+O PC Cleaner é software livre, sob a [GNU GPL versão 3](LICENSE). Você pode usar, estudar, mudar e distribuir. Quem distribuir uma versão, mudada ou não, precisa manter este aviso e a mesma licença, e dar acesso ao código. Ele vem **sem nenhuma garantia**.
+
+As bibliotecas, a fonte e os ícones que vão dentro do app têm licenças próprias, todas compatíveis. O arquivo `LICENCAS-DE-TERCEIROS.txt` é gerado junto com o app e vai no instalador.

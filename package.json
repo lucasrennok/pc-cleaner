@@ -4,7 +4,7 @@
 	"private": true,
 	"description": "App de Windows para limpar com backup, liberar recursos para jogos, acompanhar temperaturas, guardar senhas e cuidar da segurança.",
 	"author": "lucasrennok",
-	"license": "MIT",
+	"license": "GPL-3.0-only",
 	"type": "module",
 	"main": "dist/main.mjs",
 	"scripts": {
@@ -75,6 +75,14 @@
 			{
 				"from": "src/ps",
 				"to": "ps"
+			},
+			{
+				"from": "LICENSE",
+				"to": "LICENSE.txt"
+			},
+			{
+				"from": "dist/LICENCAS-DE-TERCEIROS.txt",
+				"to": "LICENCAS-DE-TERCEIROS.txt"
 			}
 		],
 		"directories": {

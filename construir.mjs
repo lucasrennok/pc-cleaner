@@ -29,7 +29,7 @@ const codigos = Object.fromEntries(
 				.digest('hex'),
 		]),
 );
-const comum = { bundle: true, outdir: 'dist', logLevel: 'info', minify: !observar, sourcemap: observar };
+const comum = { bundle: true, outdir: 'dist', logLevel: 'info', minify: !observar, sourcemap: observar, metafile: true };
 const node = {
 	...comum,
 	platform: 'node',
@@ -53,5 +53,28 @@ const partes = await Promise.all([
 		loader: { '.woff2': 'file', '.woff': 'empty' },
 	}),
 ]);
-await Promise.all(partes.map((p) => (observar ? p.watch() : p.rebuild())));
+const prontas = await Promise.all(partes.map((p) => (observar ? p.watch() : p.rebuild())));
+if (!observar) juntarLicencas(prontas.flatMap((p) => Object.keys(p.metafile.inputs)));
 if (!observar) await Promise.all(partes.map((p) => p.dispose()));
+
+/** As licenças do que vai dentro do app pedem que o aviso delas vá junto. Só entra o que foi mesmo usado. */
+function juntarLicencas(arquivos) {
+	const pacotes = new Set(['electron', 'oui-data']);
+	for (const a of arquivos) {
+		const nome = /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(a)?.[1];
+		if (nome) pacotes.add(nome);
+	}
+	const partes = [...pacotes].sort().map((nome) => {
+		const pasta = `node_modules/${nome}`;
+		const { version, license } = JSON.parse(fs.readFileSync(`${pasta}/package.json`, 'utf8'));
+		const texto = fs.readdirSync(pasta).find((n) => /^licen[cs]e/i.test(n));
+		// Melhor não gerar o app do que gerar sem o aviso.
+		if (!texto) throw new Error(`${nome} não traz o texto da licença`);
+		return `${nome} ${version}\nLicença: ${license}\n\n${fs.readFileSync(`${pasta}/${texto}`, 'utf8').trim()}\n`;
+	});
+	const inicio =
+		'O PC Cleaner é livre, sob a GPL-3.0. Estes são os componentes de outras pessoas que vão dentro dele, com as licenças de cada um.\n' +
+		'O Chromium, que vem no Electron, tem a lista dele em LICENSES.chromium.html, na pasta do app.\n' +
+		'O PresentMon, da Intel (licença MIT), não vai no app: é baixado do GitHub se a pessoa usar o medidor de FPS.\n';
+	fs.writeFileSync('dist/LICENCAS-DE-TERCEIROS.txt', [inicio, ...partes].join(`\n${'='.repeat(80)}\n\n`));
+}
