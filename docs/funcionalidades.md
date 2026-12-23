@@ -160,6 +160,8 @@ Quem a Vigia ou você barrar aparece na aba Firewall. **Liberar** solta. **Foi e
 - Internet instável e sinais de ataque. Se você ligar, bloqueia a origem por 1 hora.
 - Atualização importante pendente.
 
+As verificações diárias e semanais lembram quando rodaram, mesmo que o app feche. Aparelhos novos só são procurados nas redes onde você já procurou, para o app não sair perguntando no Wi-Fi da faculdade ou do trabalho.
+
 ## Segundo plano
 
 | O que está ligado                      | Ao fechar a janela                                       |

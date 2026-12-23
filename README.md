@@ -93,6 +93,7 @@ Abra <http://localhost:6080/vnc_lite.html>. Só o seu PC consegue acessar.
 | `npm run test:scripts` | Scripts do PowerShell em um Windows de mentira. Precisa do `pwsh` |
 | `npm run test:caos`    | Sorteia falhas, como disco cheio e PC desligando no meio          |
 | `npm run test:telas`   | Usa o app na demonstração, como uma pessoa usaria                 |
+| `npm run test:pessoas` | Oito perfis de pessoa usam o app ao acaso, e as tarefas comuns    |
 | `npm run test:mutacao` | Estraga o código de propósito e vê se os testes percebem          |
 | `npm run instalador`   | Gera o `.exe` na pasta `instalador`                               |
 
