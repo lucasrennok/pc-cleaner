@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { isIP } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { plural } from '../compartilhado/formato.ts';
+import { plural, semDisfarce } from '../compartilhado/formato.ts';
 import type {
 	AnaliseAmeacas,
 	AnaliseAtualizacoes,
@@ -22,6 +22,8 @@ import type {
 	OrigemBloqueada,
 	MedidaRede,
 	OrigemAtualizacao,
+	ExtensaoNavegador,
+	PaginaDoWindows,
 	Ping,
 	RegraFirewall,
 	Resultado,
@@ -53,12 +55,13 @@ import {
 } from './espioes.ts';
 import { criarPalavra } from './isca.ts';
 import { anotarEvento, apagarEventos, lerEventos, marcarEventos } from './eventos.ts';
-import { codigoDoArquivo, confiar, deixarDeConfiar, listarExcecoes, semConhecidos } from './excecoes.ts';
-import { iniciar, noTrabalhador, rodar, script } from './executar.ts';
+import { codigoDoArquivo, confiar, confirmarExcecao, deixarDeConfiar, listarExcecoes, semConhecidos } from './excecoes.ts';
+import { iniciar, noTrabalhador, processosAbertos, rodar, script } from './executar.ts';
 import { criarFila } from './fila-atualizacao.ts';
 import { avaliarRegra, nomeDoPrograma } from './firewall.ts';
 import { codigosDoPacote, scriptProprio } from './integridade.ts';
 import { Esperado, registrarErro, textoDoErro } from './log.ts';
+import { lerNavegadores } from './navegadores.ts';
 import { identificarLocal, lerBloqueios, lerDono, type AparelhosBrutos } from './origens.ts';
 import type { ProgramaBruto } from './programas.ts';
 import { motivoProtegidoDeVerdade } from './protecao.ts';
@@ -118,6 +121,20 @@ const NOME_DA_ACAO: Record<AcaoRegra, string> = {
 	todas: 'todas as redes',
 };
 
+const PAGINAS: Record<PaginaDoWindows, string> = {
+	atualizacao: 'ms-settings:windowsupdate',
+	autoplay: 'ms-settings:autoplay',
+	criptografia: 'ms-settings:deviceencryption',
+};
+/** O Opera e o Firefox procuram pelo código em outro formato. */
+const LOJA: Record<string, string> = {
+	'Google Chrome': 'https://chromewebstore.google.com/detail/',
+	Brave: 'https://chromewebstore.google.com/detail/',
+	Vivaldi: 'https://chromewebstore.google.com/detail/',
+	'Microsoft Edge': 'https://microsoftedge.microsoft.com/addons/detail/',
+	Firefox: 'https://addons.mozilla.org/firefox/addon/',
+};
+
 const vazio = (): Resultado => ({ feitos: 0, bytes: 0, avisos: [], backupId: null });
 
 export function criarProtecao(ctx: ContextoProtecao) {
@@ -129,6 +146,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 	let origens: OrigemBloqueada[] = [];
 	const donos = new Map<string, { dono: string; pais: string }>();
 	let identificadas = { chave: '', quando: 0, valor: [] as IdentidadeOrigem[] };
+	let extensoes: ExtensaoNavegador[] = [];
 	let isca: { palavra: string; desde: number } | null = null;
 	const atualizacoes = new Map<string, { item: Atualizacao; pacote?: string }>();
 	const medidas: MedidaRede[] = [];
@@ -166,6 +184,18 @@ export function criarProtecao(ctx: ContextoProtecao) {
 			return [ameaca];
 		});
 		return semConhecidos(achadas);
+	}
+
+	/** O que entrou nas listas de confiança sem ninguém clicar no app, e se está aberto agora. */
+	async function intrusos() {
+		const itens = [...listarExcecoes(), ...espioesAceitos()].filter((e) => e.situacao === 'intrusa');
+		if (!itens.length) return [];
+		const abertos = await processosAbertos().catch(() => new Set<string>());
+		return itens.map((e) => {
+			const caminho = semDisfarce(e.caminho || ('nome' in e ? e.nome : ''));
+			const nome = path.win32.basename(caminho);
+			return { nome, caminho, aberto: abertos.has(nome.toLowerCase()) };
+		});
 	}
 
 	/** Avalia arquivos avulsos, para a vigia olhar o que acabou de chegar. */
@@ -775,8 +805,29 @@ export function criarProtecao(ctx: ContextoProtecao) {
 			}
 			return r;
 		},
-		excecoes: async () => listarExcecoes(),
+		excecoes: async () => {
+			const itens = listarExcecoes();
+			if (!itens.some((e) => e.situacao === 'intrusa')) return itens;
+			const abertos = await processosAbertos().catch(() => new Set<string>());
+			return itens.map((e) => (e.situacao === 'intrusa' ? { ...e, aberto: abertos.has(path.win32.basename(e.caminho).toLowerCase()) } : e));
+		},
 		tirarExcecao: async (caminho: string) => deixarDeConfiar(String(caminho)),
+		confirmarExcecao: async (caminho: string) => confirmarExcecao(String(caminho)),
+		analisarNavegadores: async () => {
+			const r = lerNavegadores();
+			extensoes = r.itens;
+			return r;
+		},
+		verExtensaoNaLoja: async (id: string) => {
+			const e = extensoes.find((x) => x.id === String(id));
+			const loja = e && LOJA[e.navegador];
+			if (!e || !loja) throw new Esperado('Não sei em qual loja procurar esta extensão');
+			await ctx.abrirSite(loja + encodeURIComponent(e.codigo));
+		},
+		abrirNoWindows: async (pagina: PaginaDoWindows) => {
+			if (typeof pagina !== 'string' || !Object.hasOwn(PAGINAS, pagina)) throw new Error('Página desconhecida');
+			await ctx.abrirSite(PAGINAS[pagina]);
+		},
 		analisarPrivacidade: () => analisarPrivacidade(true),
 		aceitarEspiao: async (id: string, nota: string) => aceitarEspiao(pegar(id, espioes), String(nota ?? '')),
 		tirarEspiaoAceito: async (id: string) => tirarEspiaoAceito(String(id)),
@@ -894,7 +945,17 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		},
 	} satisfies Partial<Api>;
 
-	return { op, avaliarArquivos, procurarAtaque, bloquearIp, liberarTemporarios, analisarPrivacidade, enderecoDoRoteador, antivirus };
+	return {
+		op,
+		avaliarArquivos,
+		intrusos,
+		procurarAtaque,
+		bloquearIp,
+		liberarTemporarios,
+		analisarPrivacidade,
+		enderecoDoRoteador,
+		antivirus,
+	};
 }
 
 export type Protecao = ReturnType<typeof criarProtecao>;

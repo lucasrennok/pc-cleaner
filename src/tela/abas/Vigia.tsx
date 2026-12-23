@@ -18,6 +18,11 @@ const TAREFAS: Record<TarefaVigia, [string, string]> = {
 		'Mudanças nas defesas',
 		'Firewall ou antivírus desligado, DNS fixo, arquivo hosts, proxy, administrador novo e programa que passa a aceitar conexões de fora.',
 	],
+	usb: [
+		'Aparelhos novos no USB',
+		'Avisa na hora quando entra um pendrive, teclado ou outro aparelho que você ainda não marcou como confiável.',
+	],
+	navegadores: ['Extensões do navegador', 'Avisa quando aparece uma extensão nova no Chrome, Edge, Opera, Brave, Vivaldi ou Firefox.'],
 	rede: ['Estabilidade da internet', 'Avisa quando cai ou oscila, e de quem é o problema.'],
 	trafego: ['Sinais de ataque', 'Olha o tráfego e as conexões procurando enxurradas.'],
 	espioes: [

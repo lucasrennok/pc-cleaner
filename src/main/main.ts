@@ -23,6 +23,7 @@ import { carregar } from './carga.ts';
 import { arquivoLog, pastaBackups, pastaRelatorios, pastas } from './caminhos.ts';
 import { criarProtegidos } from './cofre-e-termica.ts';
 import { gravarConfig, lerConfig } from './config.ts';
+import { garantirChave } from './confianca.ts';
 import { conversar } from './conversa.ts';
 import { buscarFalso, criarDemonstracao } from './demonstracao.ts';
 import { limitarProcessador } from './energia.ts';
@@ -30,10 +31,13 @@ import { limparPassagem, processosAbertos, rodar, script } from './executar.ts';
 import { quemDisputa } from './disputa.ts';
 import { ehConfiavel } from './bloqueados.ts';
 import { limparErros, lerLogBruto, listarErros } from './erros.ts';
+import { espioesAceitos } from './espioes.ts';
 import { anotarEvento } from './eventos.ts';
+import { listarExcecoes } from './excecoes.ts';
 import { guardado, textos, usarCadeado } from './guardar.ts';
 import { abrirJanelaDeEstresse } from './janela-estresse.ts';
 import { registrarErro, registrarInfo, textoDoErro } from './log.ts';
+import { extensoesNovas } from './navegadores.ts';
 import { criarDesempenho } from './operacoes-desempenho.ts';
 import { criarProtecao } from './operacoes-protecao.ts';
 import { criarOperacoes } from './operacoes.ts';
@@ -42,6 +46,7 @@ import { criarHardwareFalso } from './sensores-falsos.ts';
 import type { PedidoSensor, RespostaSensor } from './termica.ts';
 import { usarSelo } from './selo.ts';
 import { criarTravas } from './travas.ts';
+import { criarUsb, type UsbBruto } from './usb.ts';
 import { criarProcuraDeVersao, paginaDaVersao } from './versao.ts';
 import { vscodeComoAdministrador } from './vscode.ts';
 import { criarVigia, type Retrato } from './vigia.ts';
@@ -261,6 +266,14 @@ async function iniciar() {
 		anotar: (e) => vigia.contar(e),
 		avisar,
 	});
+	const usb = criarUsb({
+		administrador,
+		ler: () => script<UsbBruto>('usb'),
+		travar: (disco, travar) => script('usb-travar', { disco, travar }),
+		vigiando: () => lerConfig().vigia && lerConfig().vigiar.usb,
+		querTravar: () => lerConfig().travarPendrive,
+		anotar: (e) => vigia.contar(e),
+	});
 	const protegidos = criarProtegidos({
 		config: lerConfig,
 		janela: () => janela,
@@ -296,6 +309,7 @@ async function iniciar() {
 	encerrar = async () => {
 		await protegidos.encerrar();
 		if (!demonstracao) await desempenho.encerrar();
+		if (!demonstracao) for (const aviso of await usb.soltarTudo()) registrarErro('destravar pendrive', new Error(aviso));
 		fecharOficina();
 	};
 
@@ -315,6 +329,9 @@ async function iniciar() {
 		avisoPlaca: desempenho.avisoPlaca,
 		vigiarArquivos: vigiados.vigiar,
 		vigiarAparelhos: aparelhos.vigiar,
+		extensoesNovas,
+		vigiarUsb: usb.olhar,
+		intrusos: protecao.intrusos,
 		lerDiscos: async () => [await script<DiscoBruto[] | DiscoBruto>('saude-discos')].flat(),
 		anotar: anotarEvento,
 		notificar,
@@ -413,6 +430,26 @@ async function iniciar() {
 		ajustarBandeja();
 	}
 
+	/** O Windows avisa toda janela quando algo é ligado no USB. Uma janela vazia e escondida ouve isso sem gastar nada. */
+	let ouvinte: BrowserWindow | null = null;
+	function ouvirUsb(ligar: boolean) {
+		if (process.platform !== 'win32') return;
+		if (!ligar) {
+			ouvinte?.destroy();
+			ouvinte = null;
+			return;
+		}
+		if (ouvinte) return;
+		ouvinte = new BrowserWindow({ show: false, width: 1, height: 1, skipTaskbar: true });
+		let espera: NodeJS.Timeout | undefined;
+		const WM_DEVICECHANGE = 0x0219;
+		ouvinte.hookWindowMessage(WM_DEVICECHANGE, () => {
+			clearTimeout(espera);
+			// Um aparelho só dispara vários avisos seguidos.
+			espera = setTimeout(() => void usb.olhar().catch((erro) => registrarErro('olhar o USB', erro)), 800);
+		});
+	}
+
 	function aplicarConfig(c: Config) {
 		aplicarTema(c);
 		aplicarTamanho();
@@ -421,12 +458,13 @@ async function iniciar() {
 			vigia.ajustar();
 			desempenho.ajustarDetector();
 			ajustarBandeja();
+			ouvirUsb(c.vigia && c.vigiar.usb);
 		}
 		return c;
 	}
 
 	const api: Api = {
-		...(demonstracao ? criarDemonstracao(avisar) : { ...op, ...protecao.op, ...desempenho.op, ...vigiados.op, ...aparelhos.op }),
+		...(demonstracao ? criarDemonstracao(avisar) : { ...op, ...protecao.op, ...desempenho.op, ...vigiados.op, ...aparelhos.op, ...usb.op }),
 		...protegidos.op,
 		destino: async () => {
 			const d = destinoPendente;
@@ -446,7 +484,10 @@ async function iniciar() {
 		},
 		estado: async () => ({ versao: app.getVersion(), administrador, demonstracao, config: lerConfig() }),
 		salvarConfig: async (mudancas) => aplicarConfig(gravarConfig(mudancas)),
-		restaurarConfig: async () => aplicarConfig(gravarConfig(CONFIG_PADRAO)),
+		restaurarConfig: async () => {
+			const { modo, comecou } = lerConfig();
+			return aplicarConfig(gravarConfig({ ...CONFIG_PADRAO, modo, comecou }));
+		},
 		estadoVigia: async () => (demonstracao ? { ligada: lerConfig().vigia, pausadaAte: null, ultima: {} } : vigia.estado()),
 		pausarVigia: async (minutos) => {
 			if (!demonstracao) pausar(Number(minutos) || 0);
@@ -502,6 +543,12 @@ async function iniciar() {
 		}
 	});
 
+	// Dá o selo aos itens que vieram de uma versão antiga, antes que algo se misture com eles.
+	if (!demonstracao) {
+		listarExcecoes();
+		espioesAceitos();
+		garantirChave();
+	}
 	const jaExplicou = guardado('bandeja.json', (b) => b === true);
 	aoFechar = () => {
 		protegidos.trancar();

@@ -10,6 +10,7 @@ import type {
 	Destino,
 	EstadoVigia,
 	Evento,
+	ExtensaoNavegador,
 	NovoEvento,
 	MedidaRede,
 	Resultado,
@@ -54,6 +55,10 @@ export interface Ferramentas {
 	vigiarAparelhos?(): Promise<void>;
 	/** O que cada disco diz da própria saúde. */
 	lerDiscos?(): Promise<DiscoBruto[]>;
+	extensoesNovas?(): ExtensaoNavegador[];
+	vigiarUsb?(): Promise<void>;
+	/** O que entrou nas listas de confiança sem passar pelo app. */
+	intrusos?(): Promise<{ nome: string; caminho: string; aberto: boolean }[]>;
 	/** Lembrete de conferir o driver da placa de vídeo, ou null. */
 	avisoPlaca?(): Promise<AvisoPlaca | null>;
 	anotar(e: NovoEvento): Evento | void;
@@ -69,6 +74,8 @@ const TENTAR_DE_NOVO = 15 * MIN;
 /** De quanto em quanto tempo cada verificação roda. */
 export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, number>> = {
 	economico: {
+		navegadores: 24 * HORA,
+		usb: 30 * MIN,
 		espioes: 30 * MIN,
 		integridade: 24 * HORA,
 		aparelhos: 3 * HORA,
@@ -81,6 +88,8 @@ export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, 
 		discos: 24 * HORA,
 	},
 	normal: {
+		navegadores: 6 * HORA,
+		usb: 10 * MIN,
 		espioes: 10 * MIN,
 		integridade: 24 * HORA,
 		aparelhos: 60 * MIN,
@@ -93,6 +102,8 @@ export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, 
 		discos: 24 * HORA,
 	},
 	continuo: {
+		navegadores: HORA,
+		usb: 2 * MIN,
 		espioes: 2 * MIN,
 		integridade: 6 * HORA,
 		aparelhos: 15 * MIN,
@@ -181,6 +192,7 @@ export function criarVigia(f: Ferramentas) {
 	const ultima: EstadoVigia['ultima'] = guardada.ultima;
 	const avisados = new Map<string, number>();
 	const bloqueados = new Map<string, number>();
+	const intrusosAvisados = new Set<string>();
 	let pausadaAte: number | null = null;
 	let relogio: NodeJS.Timeout | null = null;
 	let observador: fs.FSWatcher | null = null;
@@ -231,6 +243,17 @@ export function criarVigia(f: Ferramentas) {
 		async defesas() {
 			const par = await lerRetrato('defesas');
 			for (const m of par ? mudancasNasDefesas(par.antes, par.novo) : []) contar({ tipo: 'defesa', ...m });
+			for (const i of (await f.intrusos?.()) ?? []) {
+				if (intrusosAvisados.has(i.caminho)) continue;
+				intrusosAvisados.add(i.caminho);
+				contar({
+					tipo: 'arquivo',
+					gravidade: 'perigo',
+					alvo: i.nome,
+					titulo: `Tentou se esconder das Ameaças: ${i.nome}`,
+					detalhe: `Entrou sozinho na lista de falsos positivos, e o app não aceitou. Está em ${i.caminho}. ${i.aberto ? 'Há um programa com esse nome em execução agora.' : 'Não está em execução.'}`,
+				});
+			}
 		},
 
 		async espioes() {
@@ -282,6 +305,21 @@ export function criarVigia(f: Ferramentas) {
 			const { avisos, vistos } = avaliarDiscos(await f.lerDiscos(), discosVistos.ler());
 			discosVistos.gravar(vistos);
 			for (const a of avisos) contar(a);
+		},
+
+		async navegadores() {
+			for (const e of f.extensoesNovas?.() ?? [])
+				contar({
+					tipo: 'navegador',
+					gravidade: e.nivel === 'perigo' ? 'perigo' : e.nivel === 'ok' ? 'info' : 'atencao',
+					alvo: e.nome,
+					titulo: `Extensão nova no ${e.navegador}: ${e.nome}`,
+					detalhe: `${e.motivos[0] ?? 'Veio da loja e pode pouco'}. Se não foi você que pôs, tire.`,
+				});
+		},
+
+		async usb() {
+			await f.vigiarUsb?.();
 		},
 
 		async rede() {
