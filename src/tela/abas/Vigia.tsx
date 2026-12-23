@@ -36,6 +36,10 @@ const TAREFAS: Record<TarefaVigia, [string, string]> = {
 		'Vazamentos de dados',
 		'Uma vez por semana, confere os e-mails da aba Senhas. As senhas só são conferidas se estiverem abertas.',
 	],
+	discos: [
+		'Saúde dos discos',
+		'Uma vez por dia, avisa se um SSD ou HD disser que está gasto ou falhando. Como administrador, o app consegue ler mais.',
+	],
 	atualizacoes: [
 		'Atualizações do Windows e dos programas',
 		'Uma vez por dia, ou a cada 12 horas no ritmo contínuo. A versão do próprio PC Cleaner é em Configurações.',

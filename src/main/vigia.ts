@@ -20,6 +20,7 @@ import { plural } from '../compartilhado/formato.ts';
 import { pastas } from './caminhos.ts';
 import { gravarInteiro, guardado, objeto, textos } from './guardar.ts';
 import { Esperado, registrarErro } from './log.ts';
+import { avaliarDiscos, discosVistos, type DiscoBruto } from './saude-discos.ts';
 
 // Verificações em segundo plano. Tudo o que toca no Windows vem de fora, para os testes trocarem por versões falsas.
 
@@ -51,6 +52,8 @@ export interface Ferramentas {
 	/** Estes dois avisam sozinhos, pelo `contar` que recebem. */
 	vigiarArquivos?(): Promise<void>;
 	vigiarAparelhos?(): Promise<void>;
+	/** O que cada disco diz da própria saúde. */
+	lerDiscos?(): Promise<DiscoBruto[]>;
 	/** Lembrete de conferir o driver da placa de vídeo, ou null. */
 	avisoPlaca?(): Promise<AvisoPlaca | null>;
 	anotar(e: NovoEvento): Evento | void;
@@ -75,6 +78,7 @@ export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, 
 		rede: 30 * MIN,
 		trafego: 15 * MIN,
 		atualizacoes: 24 * HORA,
+		discos: 24 * HORA,
 	},
 	normal: {
 		espioes: 10 * MIN,
@@ -86,6 +90,7 @@ export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, 
 		rede: 10 * MIN,
 		trafego: 3 * MIN,
 		atualizacoes: 24 * HORA,
+		discos: 24 * HORA,
 	},
 	continuo: {
 		espioes: 2 * MIN,
@@ -97,6 +102,7 @@ export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, 
 		rede: 2 * MIN,
 		trafego: 20_000,
 		atualizacoes: 12 * HORA,
+		discos: 12 * HORA,
 	},
 };
 
@@ -269,6 +275,13 @@ export function criarVigia(f: Ferramentas) {
 
 		async aparelhos() {
 			await f.vigiarAparelhos?.();
+		},
+
+		async discos() {
+			if (!f.lerDiscos) return;
+			const { avisos, vistos } = avaliarDiscos(await f.lerDiscos(), discosVistos.ler());
+			discosVistos.gravar(vistos);
+			for (const a of avisos) contar(a);
 		},
 
 		async rede() {
