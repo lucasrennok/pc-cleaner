@@ -11,3 +11,9 @@ export function tamanho(bytes: number): string {
 }
 
 export const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
+
+/** "2026-12-23" no fuso da pessoa. O toISOString usa o de Londres, e à noite no Brasil já seria amanhã. */
+export function diaDe(d: Date): string {
+	const n = (v: number) => String(v).padStart(2, '0');
+	return `${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())}`;
+}

@@ -12,6 +12,7 @@ import type {
 	ResultadoCopia,
 	SenhaNova,
 } from '../compartilhado/tipos.ts';
+import { diaDe } from '../compartilhado/formato.ts';
 import { pastas } from './caminhos.ts';
 import { criarCofre, gerarSenha } from './cofre.ts';
 import { enviarTexto } from './conversa.ts';
@@ -149,7 +150,7 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 			cofre.exigir();
 			const opcoes = {
 				title: 'Salvar cópia das senhas',
-				defaultPath: path.join(pastas.documentos, `senhas-${new Date().toISOString().slice(0, 10)}.cofre`),
+				defaultPath: path.join(pastas.documentos, `senhas-${diaDe(new Date())}.cofre`),
 				filters: [{ name: 'Senhas do PC Cleaner', extensions: ['cofre'] }],
 			};
 			const j = ctx.janela();

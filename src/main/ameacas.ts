@@ -54,7 +54,7 @@ export function avaliarArquivo(a: ArquivoBruto): Pick<Ameaca, 'nivel' | 'motivos
 			[pastas.local, pastas.roaming, pastas.programData].some((p) => direto(a.caminho, p)) || /^[a-z]:\\users\\public\\/i.test(a.caminho);
 		sinal(pastaDeTemporarios, 2, 'Está em uma pasta temporária');
 		sinal(solto, 2, 'Está solto em uma pasta onde programas não costumam ficar');
-		sinal(dentro(a.caminho, path.win32.join(pastas.casa, 'Downloads')), 2, 'Foi baixado há pouco tempo');
+		sinal(dentro(a.caminho, pastas.baixados), 2, 'Foi baixado há pouco tempo');
 		sinal(sozinho, 1, 'Abre sozinho com o Windows');
 		sinal(sozinho && ROTEIRO.test(nome), 2, 'É um script, que o Windows executa sem mostrar janela');
 	}

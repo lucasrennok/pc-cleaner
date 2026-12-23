@@ -2,7 +2,7 @@
 	"$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
 	"testRunner": "command",
 	"commandRunner": {
-		"command": "node --test testes/backup.test.ts testes/barreiras.test.ts testes/protecao.test.ts testes/seguranca.test.ts"
+		"command": "node --test testes/atalhos.test.ts testes/backup.test.ts testes/barreiras.test.ts testes/protecao.test.ts testes/seguranca.test.ts"
 	},
 	"mutate": ["src/main/protecao.ts", "src/main/backup.ts", "src/main/versao.ts", "src/main/integridade.ts"],
 	"reporters": ["clear-text", "html", "progress-append-only"],

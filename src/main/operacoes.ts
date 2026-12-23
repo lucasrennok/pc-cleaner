@@ -13,7 +13,7 @@ import type {
 	Resultado,
 	TipoRegistro,
 } from '../compartilhado/tipos.ts';
-import { plural } from '../compartilhado/formato.ts';
+import { diaDe, plural } from '../compartilhado/formato.ts';
 import * as bk from './backup.ts';
 import { pastaRelatorios, pastas } from './caminhos.ts';
 import { lerConfig } from './config.ts';
@@ -21,7 +21,7 @@ import { noTrabalhador, processosAbertos, script } from './executar.ts';
 import { nomesInstalados, possiveisRestos, regras, type Regra } from './limpeza.ts';
 import { Esperado, registrarErro, registrarInfo, textoDoErro } from './log.ts';
 import * as prog from './programas.ts';
-import { motivoProtegido } from './protecao.ts';
+import { motivoProtegido, motivoProtegidoDeVerdade } from './protecao.ts';
 import { montarRelatorio, type Analises } from './relatorio.ts';
 import { avaliar, type DadosSeguranca } from './seguranca.ts';
 import type { Exclusivo } from './travas.ts';
@@ -125,7 +125,7 @@ export function criarOperacoes(ctx: Contexto) {
 				const bytes = m.reduce((s, x) => s + x.bytes, 0);
 				if (r.grupo !== 'vazias' && !m.some((x) => x.arquivos)) continue;
 				const caminhos = r.caminhos.filter((_, i) => r.grupo === 'vazias' || m[i]!.arquivos > 0);
-				if (caminhos.some((c) => motivoProtegido(c))) continue;
+				if (caminhos.some((c) => motivoProtegidoDeVerdade(c))) continue;
 				const id = idDe('limpeza', r.nome, ...caminhos);
 				limpeza.set(id, {
 					regra: { ...r, caminhos },
@@ -528,7 +528,7 @@ export function criarOperacoes(ctx: Contexto) {
 			if (!Object.keys(analises).length) throw new Error('Faça pelo menos uma análise antes de gerar o relatório');
 			fs.mkdirSync(pastaRelatorios(), { recursive: true });
 			const agora = new Date();
-			const nome = `relatorio-${agora.toISOString().slice(0, 10)}-${agora.toTimeString().slice(0, 8).replaceAll(':', '')}.html`;
+			const nome = `relatorio-${diaDe(agora)}-${agora.toTimeString().slice(0, 8).replaceAll(':', '')}.html`;
 			const arquivo = path.join(pastaRelatorios(), nome);
 			fs.writeFileSync(arquivo, montarRelatorio(analises, agora));
 			return arquivo;
