@@ -132,6 +132,8 @@ export function criarCofre(
 	forca = FORCA,
 	/** Chamado sempre que tranca, por botão ou por falta de uso. */
 	aoTrancar: () => void = () => {},
+	/** Chamado depois de cada mudança no arquivo. */
+	aoGravar: () => void = () => {},
 ) {
 	const arquivo = () => path.join(pastas.dados, 'senhas.cofre');
 	let aberto: { chave: Buffer; itens: Item[] } | null = null;
@@ -141,7 +143,8 @@ export function criarCofre(
 	let esperarAte = 0;
 	let tentando = false;
 
-	const existe = () => fs.existsSync(arquivo());
+	/** Se só a versão anterior sobrou, alguém apagou a principal. Ainda dá para abrir. */
+	const existe = () => fs.existsSync(arquivo()) || fs.existsSync(`${arquivo()}.anterior`);
 	const lerDe = (onde: string) => conferirArquivo(JSON.parse(fs.readFileSync(onde, 'utf8')));
 	/** Um disco com defeito pode estragar o arquivo. A versão de antes da última mudança fica ao lado, também cifrada. */
 	function ler(): Arquivo {
@@ -152,10 +155,12 @@ export function criarCofre(
 			try {
 				anterior = lerDe(`${arquivo()}.anterior`);
 			} catch {
-				throw erro;
+				throw new Error('O arquivo das senhas está estragado. Volte uma cópia ou use "Esqueci a senha" para começar de novo.', {
+					cause: erro,
+				});
 			}
 			registrarErro('ler senhas, usando a versão anterior', erro);
-			fs.copyFileSync(arquivo(), `${arquivo()}.estragado`);
+			if (fs.existsSync(arquivo())) fs.copyFileSync(arquivo(), `${arquivo()}.estragado`);
 			gravarInteiro(arquivo(), JSON.stringify(anterior));
 			return anterior;
 		}
@@ -179,8 +184,12 @@ export function criarCofre(
 	}
 
 	function gravar(a: Arquivo) {
-		if (existe()) fs.copyFileSync(arquivo(), `${arquivo()}.anterior`);
+		if (fs.existsSync(arquivo())) {
+			fs.rmSync(`${arquivo()}.anterior`, { force: true });
+			fs.copyFileSync(arquivo(), `${arquivo()}.anterior`, fs.constants.COPYFILE_EXCL);
+		}
 		gravarInteiro(arquivo(), JSON.stringify(a));
+		aoGravar();
 	}
 	const cifrarItens = (chave: Buffer, itens: Item[]) => fechar(chave, Buffer.from(JSON.stringify(itens)), 'itens');
 	function guardarItens(itens: Item[], renovar = true) {
@@ -281,10 +290,18 @@ export function criarCofre(
 		return path.join(pastaAntigos(), `${id}.cofre`);
 	}
 
+	/** Um arquivo estragado não pode esconder a tela que deixa começar de novo. */
+	const foiGerada = () => {
+		try {
+			return ler().gerada;
+		} catch {
+			return false;
+		}
+	};
 	const estado = (): EstadoCofre => ({
 		novo: !existe(),
 		aberto: estaAberto(),
-		gerada: existe() && ler().gerada,
+		gerada: existe() && foiGerada(),
 		espera: Math.max(0, Math.ceil((esperarAte - agora()) / 1000)),
 		antigos: antigos(),
 	});
@@ -295,6 +312,7 @@ export function criarCofre(
 	};
 
 	return {
+		arquivo,
 		estado,
 		trancar,
 		/** Para as partes perigosas do app, que usam a mesma senha. */
@@ -335,11 +353,18 @@ export function criarCofre(
 		/** Sem a senha mestra não há como abrir o cofre. Tira ele do caminho para a pessoa começar outro, vazio. */
 		esquecer(guardar: boolean) {
 			if (!existe()) throw new Esperado('Ainda não há senha mestra neste PC');
+			// Traz de volta a principal, se só a anterior sobrou. Estragadas as duas, não há o que guardar.
+			if (!fs.existsSync(arquivo()))
+				try {
+					ler();
+				} catch (erro) {
+					registrarErro('trazer o cofre de volta', erro);
+				}
 			trancar();
-			if (guardar) {
+			if (guardar && fs.existsSync(arquivo())) {
 				fs.mkdirSync(pastaAntigos(), { recursive: true });
 				fs.renameSync(arquivo(), path.join(pastaAntigos(), `${agora()}.cofre`));
-			} else fs.rmSync(arquivo());
+			} else fs.rmSync(arquivo(), { force: true });
 			for (const n of ['anterior', 'estragado']) fs.rmSync(`${arquivo()}.${n}`, { force: true });
 			codigo = null;
 			return estado();
