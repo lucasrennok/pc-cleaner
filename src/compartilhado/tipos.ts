@@ -324,6 +324,75 @@ export interface AnaliseFirewall {
 	bloqueios: OrigemBloqueada[] | null;
 }
 
+/** Um aparelho da rede de casa. Texto vazio quando não deu para descobrir. */
+export interface Aparelho {
+	id: string;
+	ip: string;
+	mac: string;
+	macInventado: boolean;
+	fabricante: string;
+	nome: string;
+	modelo: string;
+	papel: 'roteador' | 'este' | 'aparelho';
+	/** Nome que a pessoa deu. */
+	apelido: string;
+	/** Palpite. */
+	tipo: string;
+	situacao: 'novo' | 'conhecido' | 'desconhecido';
+	/** Está na rede agora. */
+	agora: boolean;
+	primeira: number;
+	ultima: number;
+	/** Null enquanto a pessoa não pediu para olhar. */
+	portas: { porta: number; nome: string }[] | null;
+}
+
+export interface AnaliseAparelhos {
+	roteador: string;
+	itens: Aparelho[];
+}
+
+/** Um arquivo que o app compara com a última vez. */
+export interface ArquivoVigiado {
+	id: string;
+	nome: string;
+	caminho: string;
+	/** Do sistema, com assinatura digital, ou daqueles que quase nunca mudam. */
+	grupo: 'sistema' | 'fixo';
+	oQue: string;
+	estado: 'igual' | 'atualizado' | 'mudou' | 'novo' | 'sumiu' | 'assinatura';
+	nivel: 'ok' | 'info' | 'atencao' | 'perigo';
+	/** Quem assina. Vazio sem assinatura válida. */
+	assinante: string;
+	texto: string;
+	/** Desde quando o conteúdo é este. */
+	desde: number;
+	/** A pessoa pediu para vigiar. */
+	extra: boolean;
+}
+
+export interface AnaliseIntegridade {
+	/** Não havia com o que comparar: os arquivos foram anotados agora. */
+	primeira: boolean;
+	criada: number;
+	anterior: number | null;
+	completo: boolean;
+	secureBoot: boolean | null;
+	/** O Windows está aceitando drivers sem assinatura. */
+	modoDeTeste: boolean;
+	semAcesso: number;
+	itens: ArquivoVigiado[];
+	/** Como verificar com o Windows fechado, no antivírus deste PC. */
+	antesDoWindows: {
+		nome: string;
+		/** O próprio antivírus agenda para a próxima vez que o PC ligar. */
+		agenda: boolean;
+		passos: string[];
+		ajuda: 'defender' | 'kaspersky' | 'bitdefender' | 'eset' | null;
+		botao: string;
+	};
+}
+
 export interface Ping {
 	/** Média em ms, ou null se nada respondeu. */
 	ms: number | null;
@@ -424,6 +493,7 @@ export type AbaDestino =
 	| 'senhas'
 	| 'seguranca'
 	| 'ameacas'
+	| 'integridade'
 	| 'firewall'
 	| 'rede'
 	| 'atualizacoes'
@@ -446,7 +516,8 @@ export interface Evento {
 		| 'defesa'
 		| 'espiao'
 		| 'vazamento'
-		| 'backup';
+		| 'backup'
+		| 'integridade';
 	gravidade: 'info' | 'atencao' | 'perigo';
 	titulo: string;
 	detalhe: string;
@@ -467,7 +538,8 @@ export interface EstadoVigia {
 	ultima: Partial<Record<TarefaVigia, number>>;
 }
 
-export type TarefaVigia = 'programas' | 'defesas' | 'espioes' | 'arquivos' | 'rede' | 'trafego' | 'atualizacoes' | 'vazamentos';
+export type TarefaVigia =
+	'programas' | 'defesas' | 'espioes' | 'integridade' | 'arquivos' | 'rede' | 'aparelhos' | 'trafego' | 'atualizacoes' | 'vazamentos';
 export type Ritmo = 'economico' | 'normal' | 'continuo';
 
 // ---------- Senhas ----------
@@ -480,6 +552,14 @@ export interface EstadoCofre {
 	gerada: boolean;
 	/** Segundos até poder tentar de novo, depois de muitos erros. */
 	espera: number;
+	/** Cofres de senhas mestras esquecidas, ainda trancados. */
+	antigos: CofreAntigo[];
+}
+
+export interface CofreAntigo {
+	id: string;
+	guardadoEm: number;
+	venceEm: number;
 }
 
 export interface Senha {
@@ -546,6 +626,38 @@ export interface Ajuste {
 	podeNoJogo: boolean;
 	precisaAdmin: boolean;
 	reiniciar: boolean;
+	ganhoPequeno: boolean;
+	/** O que deixa de funcionar neste PC. */
+	alerta: string;
+}
+
+/** Qual placa de vídeo cada jogo usa. */
+export interface EscolhaDePlaca {
+	/** Null quando o PC tem uma placa só. */
+	duas: { forte: string; fraca: string } | null;
+	jogos: (Jogo & { forte: boolean; peloApp: boolean })[];
+}
+
+export interface Medicao {
+	id: string;
+	jogo: string;
+	quando: number;
+	segundos: number;
+	momento: 'antes' | 'depois';
+	media: number;
+	/** Média dos 1% piores quadros. */
+	baixo: number;
+	/** Travadinhas por minuto. */
+	travadas: number;
+	quadros: number;
+	modoJogo: boolean;
+}
+
+export interface EstadoMedidor {
+	medindo: { jogo: string; comeca: number; termina: number } | null;
+	/** Por que a última medição não deu certo. */
+	erro: string;
+	medicoes: Medicao[];
 }
 
 export type AcaoPrograma = 'fechar' | 'prioridade';
@@ -588,6 +700,8 @@ export interface AnaliseOtimizacao {
 	ajustes: Ajuste[];
 	programas: ProgramaPesado[];
 	dicas: Dica[];
+	/** O que faz jogos travarem ou fecharem sozinhos. */
+	estabilidade: Dica[];
 }
 
 export interface Jogo {
@@ -810,6 +924,10 @@ export interface Config {
 	procurarVersoes: boolean;
 	/** Onde o app abre as páginas. */
 	navegador: 'padrao' | 'edge';
+	/** Mostra o medidor de FPS na aba Otimização. */
+	medidorFps: boolean;
+	/** Escolhe a placa de vídeo dedicada para todo jogo novo que abrir. */
+	placaForteSempre: boolean;
 	/** Fica ao lado do relógio e faz as verificações abaixo de tempos em tempos. */
 	vigia: boolean;
 	ritmo: Ritmo;
@@ -840,12 +958,16 @@ export const CONFIG_PADRAO: Config = {
 	ficarNaBandeja: true,
 	procurarVersoes: true,
 	navegador: 'padrao',
+	medidorFps: false,
+	placaForteSempre: false,
 	vigia: false,
 	ritmo: 'normal',
 	vigiar: {
 		programas: true,
 		defesas: true,
 		espioes: true,
+		integridade: true,
+		aparelhos: true,
 		arquivos: true,
 		rede: true,
 		trafego: true,
@@ -928,6 +1050,23 @@ export interface Api {
 	registrarBloqueios(ligar: boolean): Promise<Resultado>;
 	analisarRede(): Promise<AnaliseRede>;
 	medirRede(): Promise<MedidaRede>;
+	/** Pergunta a cada endereço da rede de casa quem está lá. */
+	analisarAparelhos(): Promise<AnaliseAparelhos>;
+	apelidarAparelho(id: string, apelido: string): Promise<AnaliseAparelhos>;
+	marcarAparelho(id: string, situacao: 'conhecido' | 'desconhecido'): Promise<AnaliseAparelhos>;
+	esquecerAparelho(id: string): Promise<AnaliseAparelhos>;
+	/** Tenta as portas mais comuns de um aparelho, só quando a pessoa pede. */
+	verPortas(id: string): Promise<AnaliseAparelhos>;
+	abrirRoteador(): Promise<void>;
+	/** Compara os arquivos do sistema com a última vez e confere as assinaturas. */
+	analisarIntegridade(): Promise<AnaliseIntegridade>;
+	/** O conteúdo de agora passa a ser o certo. */
+	aceitarArquivos(ids: string[]): Promise<Resultado>;
+	/** Abre a janela para escolher um arquivo. Null quando a pessoa cancela. */
+	vigiarArquivo(): Promise<string | null>;
+	deixarDeVigiar(id: string): Promise<void>;
+	pesquisarVigiado(id: string, onde: 'busca' | 'virustotal'): Promise<void>;
+	abrirAjudaAntivirus(qual: 'defender' | 'kaspersky' | 'bitdefender' | 'eset'): Promise<void>;
 	cortarInternet(id: string): Promise<Resultado>;
 	voltarInternet(id: string): Promise<Resultado>;
 	/** Barra toda conexão vinda de fora, até a pessoa desligar. */
@@ -967,6 +1106,11 @@ export interface Api {
 	abrirCofre(senha: string): Promise<EstadoCofre>;
 	trancarCofre(): Promise<EstadoCofre>;
 	trocarSenhaMestra(nova: string, repetida: string): Promise<EstadoCofre>;
+	/** Troca o cofre por um vazio. Só como administrador e com APAGAR digitado. */
+	esqueciSenhaMestra(confirmacao: string, guardar: boolean): Promise<EstadoCofre>;
+	/** Soma as contas de um cofre antigo às de agora e devolve quantas entraram. */
+	recuperarCofreAntigo(id: string, senha: string): Promise<number>;
+	apagarCofreAntigo(id: string): Promise<EstadoCofre>;
 	senhas(): Promise<Senha[]>;
 	verSenha(id: string): Promise<string>;
 	/** Copia e limpa a área de transferência depois de 30 segundos. */
@@ -1002,6 +1146,14 @@ export interface Api {
 	/** Marca o último programa em tela cheia como jogo. */
 	marcarComoJogo(): Promise<EstadoJogo>;
 	esquecerJogo(nome: string): Promise<EstadoJogo>;
+	analisarPlacas(): Promise<EscolhaDePlaca>;
+	/** Vale na próxima vez que o jogo abrir. */
+	mudarPlaca(caminho: string, forte: boolean): Promise<EscolhaDePlaca>;
+	adicionarJogo(): Promise<EscolhaDePlaca | null>;
+	estadoMedidor(): Promise<EstadoMedidor>;
+	programasParaMedir(): Promise<Jogo[]>;
+	medirFps(caminho: string, segundos: number, momento: 'antes' | 'depois'): Promise<EstadoMedidor>;
+	apagarMedicao(id: string): Promise<EstadoMedidor>;
 	analisarDrivers(): Promise<AnaliseDrivers>;
 	instalarComponentes(ids: string[]): Promise<Resultado>;
 	verificarWindows(): Promise<string>;

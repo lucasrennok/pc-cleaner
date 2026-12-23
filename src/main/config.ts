@@ -26,6 +26,8 @@ export function validarConfig(bruta: unknown): Config {
 		ficarNaBandeja: c.ficarNaBandeja !== false,
 		procurarVersoes: c.procurarVersoes !== false,
 		navegador: c.navegador === 'edge' ? 'edge' : 'padrao',
+		medidorFps: c.medidorFps === true,
+		placaForteSempre: c.placaForteSempre === true,
 		vigia: c.vigia === true,
 		ritmo: c.ritmo === 'economico' || c.ritmo === 'continuo' ? c.ritmo : 'normal',
 		vigiar: Object.fromEntries(Object.keys(p.vigiar).map((k) => [k, vigiar[k as TarefaVigia] !== false])) as Config['vigiar'],

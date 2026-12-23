@@ -14,6 +14,7 @@ import type {
 	Resultado,
 } from '../compartilhado/tipos.ts';
 
+import { criarDemonstracaoExtra } from './demonstracao-extra.ts';
 import { lerBloqueios } from './origens.ts';
 import { problemasDoPc } from './problemas.ts';
 
@@ -115,6 +116,9 @@ type SoTela =
 	| 'abrirCofre'
 	| 'trancarCofre'
 	| 'trocarSenhaMestra'
+	| 'esqueciSenhaMestra'
+	| 'recuperarCofreAntigo'
+	| 'apagarCofreAntigo'
 	| 'senhas'
 	| 'verSenha'
 	| 'copiarSenha'
@@ -982,6 +986,16 @@ function desempenho(espera: Espera, feito: (ids: string[], bytes?: number) => Pr
 			false,
 		],
 		['servico-update', 'Pausar o Windows Update', 'Evita downloads no meio do jogo. Volta sozinho depois.', true, false, true],
+		[
+			'notificacoes',
+			'Silenciar as notificações do Windows',
+			'Nenhum aviso aparece por cima do jogo. Elas voltam quando o modo jogo desliga.',
+			false,
+			false,
+			true,
+		],
+		['mouse', 'Desligar a aceleração do mouse', 'Ajuda na mira, não no FPS. Leva uns dias para acostumar.', false, false, false],
+		['maquina-virtual', 'Desligar a Plataforma de Máquina Virtual', 'Em alguns PCs ela tira um pouco de FPS.', true, true, false],
 	];
 	const programas: [string, string, number, number, number, string, string | null][] = [
 		[
@@ -1022,6 +1036,7 @@ function desempenho(espera: Espera, feito: (ids: string[], bytes?: number) => Pr
 		],
 	];
 	return {
+		...criarDemonstracaoExtra(espera),
 		analisarGuias: () =>
 			espera([
 				{
@@ -1071,6 +1086,8 @@ function desempenho(espera: Espera, feito: (ids: string[], bytes?: number) => Pr
 					pronto: prontos.has(id) || mudados.has(id),
 					mudado: mudados.has(id),
 					noJogo: noJogo.has(id),
+					ganhoPequeno: id === 'mouse' || id === 'maquina-virtual',
+					alerta: id === 'maquina-virtual' ? 'O Docker ou o WSL está neste PC. Eles param de funcionar até você voltar como era.' : '',
 				})),
 				programas: programas.map(([nome, caminho, cpu, gb, processos, dica, bloqueio]) => ({
 					id: nome,
@@ -1084,6 +1101,13 @@ function desempenho(espera: Espera, feito: (ids: string[], bytes?: number) => Pr
 					noJogo: acoes.get(nome) ?? null,
 					aberto: true,
 				})),
+				estabilidade: [
+					{
+						nome: 'Sobreposição ligada: Medal',
+						texto: 'Desenhar por cima do jogo pode tirar FPS e causar travadas. Medal: grava o tempo todo para guardar os clipes.',
+						tom: 'atencao' as const,
+					},
+				],
 				dicas: [
 					{
 						nome: 'A tela está em 60 Hz e aceita 144 Hz',

@@ -26,6 +26,7 @@ const DESTINO: Record<Evento['tipo'], AbaDestino | null> = {
 	espiao: 'seguranca',
 	vazamento: 'senhas',
 	backup: 'backups',
+	integridade: 'integridade',
 };
 
 let memoria: { arquivo: string; lista: Evento[] } | null = null;

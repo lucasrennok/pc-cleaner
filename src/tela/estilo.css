@@ -1415,3 +1415,22 @@ th[aria-sort='descending'] .ordenar {
 	margin: 0;
 	overflow-wrap: anywhere;
 }
+.passos {
+	margin: 8px 0 14px;
+	padding-left: 22px;
+	display: grid;
+	gap: 7px;
+}
+tr.estranho td {
+	background: color-mix(in srgb, var(--perigo) 13%, transparent);
+}
+tr.estranho td:first-child {
+	box-shadow: inset 3px 0 0 var(--perigo);
+	padding-left: 14px;
+}
+tr.estranho strong {
+	color: var(--perigo);
+}
+tr.ausente td {
+	opacity: 0.6;
+}
