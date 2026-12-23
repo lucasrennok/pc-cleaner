@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { jaComecou } from '../electron.ts';
 
 // Um grupo de pessoas inventadas usa o app na demonstração, cada uma do seu jeito, clicando e digitando ao acaso.
 // Não substitui gente de verdade: acha botão quebrado, janela presa e texto que estoura a tela, mas não diz se o app agrada.
@@ -32,6 +33,8 @@ interface Pessoa {
 	janela?: [number, number];
 	zoom?: number;
 	claro?: boolean;
+	/** Abre o app pela primeira vez: passa pelas boas-vindas e fica no modo simples. */
+	nova?: boolean;
 }
 const ESTRANHOS = [
 	'<img src=x onerror=alert(1)>',
@@ -45,7 +48,7 @@ const ESTRANHOS = [
 	'%00..\\..\\',
 ];
 const PESSOAS: Pessoa[] = [
-	{ nome: 'Leiga', abas: ['Painel', 'Limpeza', 'Programas', 'Configurações'], inquieta: 0.15, confirma: 0.3, calma: 150 },
+	{ nome: 'Leiga', abas: ['Painel', 'Limpeza', 'Programas', 'Configurações'], inquieta: 0.15, confirma: 0.3, calma: 150, nova: true },
 	{
 		nome: 'Gamer',
 		abas: ['Otimização', 'Temperaturas', 'Dados do PC', 'Inicialização'],
@@ -54,6 +57,7 @@ const PESSOAS: Pessoa[] = [
 		calma: 20,
 		cliqueDuplo: true,
 	},
+	{ nome: 'Viajante', abas: ['USB e pendrives', 'Navegadores', 'Ameaças', 'Vigia', 'Senhas'], inquieta: 0.15, confirma: 0.6, calma: 20 },
 	{ nome: 'Desconfiada', abas: ['Segurança', 'Ameaças', 'Integridade', 'Firewall', 'Rede'], inquieta: 0.15, confirma: 0.1, calma: 40 },
 	{ nome: 'Programador', abas: ['Extensões', 'Registro', 'Discos', 'Erros', 'Atualizações'], inquieta: 0.25, confirma: 0.9, calma: 10 },
 	{ nome: 'Apressado', abas: [], inquieta: 0.6, confirma: 0.7, calma: 0, cliqueDuplo: true },
@@ -103,6 +107,8 @@ const PERIGOSAS = new Set([
 	'apagarCofreAntigo',
 	'apagarImportado',
 	'verPortas',
+	'permitirUsb',
+	'confirmarExcecao',
 ]);
 
 interface Alvo {
@@ -144,7 +150,15 @@ const olhar = (w: Page) =>
 			semNome: alvos.filter((a) => !a.nome).map((a) => document.querySelector(`[data-pessoa="${a.i}"]`)!.outerHTML.slice(0, 160)),
 			largo: [document.documentElement, m, ...(dialogo ? [dialogo] : [])]
 				.filter((e) => e.scrollWidth > e.clientWidth + 1)
-				.map((e) => `${e.tagName} ${e.scrollWidth}>${e.clientWidth}`),
+				.map((e) => {
+					const fim = e.getBoundingClientRect().right + 1;
+					// Dentro de uma tabela que rola sozinha pode passar, então mostra o que passa e não está em uma.
+					const quem = [...e.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > fim && !x.closest('table'));
+					return `${e.tagName} ${e.scrollWidth}>${e.clientWidth} ${quem
+						.slice(0, 3)
+						.map((x) => x.outerHTML.slice(0, 160))
+						.join(' | ')}`;
+				}),
 			cru: /\bundefined\b|\bNaN\b|\[object Object\]|Invalid Date/.exec(m.innerText)?.[0] ?? '',
 			aba: document.querySelector('nav [aria-current=page]')?.textContent ?? '',
 			tela: document.body.innerHTML.replace(/ data-pessoa="\d+"/g, ''),
@@ -163,6 +177,7 @@ after(async () => {
 
 async function abrir(p?: Pessoa) {
 	const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-cleaner-pessoas-'));
+	if (!p?.nova) jaComecou(temp);
 	const app = await _electron.launch({
 		executablePath: electron,
 		args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), raiz, '--demo'],
@@ -202,7 +217,7 @@ for (const p of PESSOAS.filter((x) => !process.env.PESSOAS_SO || x.nome === proc
 		const erros: string[] = [];
 		w.on('pageerror', (e) => erros.push(String(e)));
 		w.on('console', (m) => m.type() === 'error' && erros.push(m.text()));
-		await w.locator('.codigo', { hasText: '-' }).waitFor();
+		await (p.nova ? w.getByText('Boas-vindas ao PC Cleaner') : w.locator('.codigo', { hasText: '-' })).waitFor();
 		if (p.claro) await w.evaluate(() => (document.documentElement.dataset.tema = 'claro'));
 		const diario: string[] = [];
 		const vistas = new Set<string>();
@@ -226,11 +241,14 @@ for (const p of PESSOAS.filter((x) => !process.env.PESSOAS_SO || x.nome === proc
 				const item = w.getByRole('navigation', { name: 'Abas' }).getByRole('button', { name: nome, exact: true });
 				if (await item.count()) await item.click();
 				// Quem recolheu a parte do menu abre de novo.
-				else
+				else {
+					const tudo = w.getByRole('navigation', { name: 'Abas' }).getByRole('button', { name: 'Mostrar tudo', exact: true });
+					if (await tudo.count()) await tudo.click();
 					for (const t of ['Limpar', 'Desempenho', 'Proteger']) {
 						const secao = w.getByRole('navigation', { name: 'Abas' }).getByRole('button', { name: t, exact: true });
-						if ((await secao.getAttribute('aria-expanded')) === 'false') await secao.click();
+						if ((await secao.count()) && (await secao.getAttribute('aria-expanded')) === 'false') await secao.click();
 					}
+				}
 				await w.waitForTimeout(p.calma);
 				continue;
 			}
@@ -322,6 +340,8 @@ const ABAS = [
 	'Senhas',
 	'Segurança',
 	'Ameaças',
+	'Navegadores',
+	'USB e pendrives',
 	'Integridade',
 	'Firewall',
 	'Rede',

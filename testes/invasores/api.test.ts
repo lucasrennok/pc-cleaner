@@ -11,6 +11,8 @@ import { criarDesempenho } from '../../src/main/operacoes-desempenho.ts';
 import { criarProtecao } from '../../src/main/operacoes-protecao.ts';
 import { criarOperacoes } from '../../src/main/operacoes.ts';
 import { usarSelo } from '../../src/main/selo.ts';
+import { criarCofre } from '../../src/main/cofre.ts';
+import { criarUsb } from '../../src/main/usb.ts';
 import { criarTravas } from '../../src/main/travas.ts';
 import { escrever, pcFalso } from '../apoio.ts';
 
@@ -127,7 +129,23 @@ process.stdout.write(${resposta}); });`,
 			anotar() {},
 			avisar() {},
 		});
-		const api = { ...o.op, ...protecao.op, ...desempenho.op, ...vigiados.op, ...aparelhos.op } as unknown as Record<
+		const travados: string[] = [];
+		const usb = criarUsb({
+			administrador: true,
+			ler: async () => ({ aparelhos: MAUS, discos: MAUS, desligados: MAUS }) as never,
+			travar: async (d) => (travados.push(d), { ok: true, erro: null }),
+			vigiando: () => true,
+			querTravar: () => true,
+			anotar() {},
+		});
+		const cofre = criarCofre(() => 5, undefined, { N: 2 ** 15, r: 8, p: 1 });
+		await cofre.confirmar(cofre.criar().slice(-5));
+		const codigos = {
+			codigos: async (id: never) => cofre.codigos(id),
+			salvarCodigos: async (id: never, texto: never) => cofre.salvarCodigos(id, texto),
+			riscarCodigo: async (id: never, i: never, sim: never) => cofre.riscarCodigo(id, i, sim),
+		};
+		const api = { ...o.op, ...usb.op, ...codigos, ...protecao.op, ...desempenho.op, ...vigiados.op, ...aparelhos.op } as unknown as Record<
 			string,
 			(...a: unknown[]) => Promise<unknown>
 		>;
@@ -152,6 +170,7 @@ process.stdout.write(${resposta}); });`,
 		}
 		assert.deepEqual(retrato(pc.raiz), antes);
 		assert.equal(({} as { sujou?: number }).sujou, undefined);
+		assert.deepEqual(travados, []);
 		for (const s of sites) assert.match(s, /^(https:\/\/[a-z0-9.-]+\/|ms-settings:[a-z-]+$)/, s.slice(0, 200));
 		const chamados = (fs.existsSync(path.join(pedidos, 'lista')) ? fs.readFileSync(path.join(pedidos, 'lista'), 'utf8') : '')
 			.split('\n')

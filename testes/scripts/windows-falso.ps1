@@ -56,6 +56,8 @@ function global:Get-StorageReliabilityCounter { param([Parameter(ValueFromPipeli
 function global:Get-ComputerRestorePoint { foreach ($x in @($global:W.pontos)) { if ($x) { [pscustomobject]@{ CreationTime = $x } } } }
 function global:Checkpoint-Computer { param($Description, $RestorePointType, $WarningAction, $ErrorAction) Anotar "ponto $Description"
     if ($global:W.semRestauracao -eq 'erro') { throw 'Servico desligado' }; if (-not $global:W.semRestauracao) { $global:W.pontos = @([datetime]::UtcNow.ToString('yyyyMMddHHmmss') + '.000000-000') } }
+function global:Disable-PnpDevice { param($InstanceId, [switch]$Confirm, $ErrorAction) Anotar "desligou $InstanceId" }
+function global:Enable-PnpDevice { param($InstanceId, [switch]$Confirm, $ErrorAction) Anotar "ligou $InstanceId" }
 function global:Get-Partition { foreach ($x in @($global:W.particoes)) { if ($x) { [pscustomobject]$x } } }
 function global:Mudar-Recurso($n, $v) { foreach ($x in @($global:W.cim.Win32_OptionalFeature)) { if ($x.Name -eq $n) { $x.InstallState = $v } } }
 function global:Enable-WindowsOptionalFeature { param([switch]$Online, $FeatureName, [switch]$All, [switch]$NoRestart, $WarningAction, $ErrorAction) Mudar-Recurso $FeatureName 1 }

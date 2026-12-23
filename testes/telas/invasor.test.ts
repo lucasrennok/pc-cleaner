@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { jaComecou, nomesDasAbas } from '../electron.ts';
 
 // O invasor dentro da janela: tenta rodar código pelo que aparece na tela e, já com a tela tomada, tenta sair dela.
 // Precisa de "npm run construir" antes. No Linux, rode com xvfb-run.
@@ -16,6 +17,7 @@ let w: Page;
 const alertas: string[] = [];
 
 before(async () => {
+	jaComecou(temp);
 	app = await _electron.launch({
 		executablePath: electron,
 		args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), raiz, '--demo'],
@@ -195,10 +197,8 @@ test('tamanho do texto: em 150% e na janela menor, nada estoura para o lado', as
 	)
 		await w.waitForTimeout(50);
 	const largos: string[] = [];
-	const nomes = await w.getByRole('navigation', { name: 'Abas' }).getByRole('button').allInnerTexts();
-	for (const nome of nomes
-		.map((n) => n.trim())
-		.filter((n) => !n.startsWith('Versão') && !['Sair do app', 'Limpar', 'Desempenho', 'Proteger'].includes(n))) {
+	const nomes = await nomesDasAbas(w);
+	for (const nome of nomes) {
 		await aba(nome);
 		await w.waitForTimeout(250);
 		if (process.env.FOTOS) {

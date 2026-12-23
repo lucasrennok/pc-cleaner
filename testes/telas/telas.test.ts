@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { jaComecou, nomesDasAbas } from '../electron.ts';
 
 // Abre o app de verdade na demonstração, com dados inventados, e usa como uma pessoa usaria.
 // Precisa de "npm run construir" antes. No Linux, rode com xvfb-run.
@@ -16,6 +17,7 @@ let w: Page;
 const erros: string[] = [];
 
 before(async () => {
+	jaComecou(temp);
 	app = await _electron.launch({
 		executablePath: electron,
 		args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), raiz, '--demo', '--versao-nova'],
@@ -53,11 +55,9 @@ test('na primeira abertura, só aceita a senha mestra depois de anotada', async 
 });
 
 test('todas as abas abrem e analisam sem quebrar', async () => {
-	const nomes = await w.getByRole('navigation', { name: 'Abas' }).getByRole('button').allInnerTexts();
+	const nomes = await nomesDasAbas(w);
 	assert.ok(nomes.length >= 18);
-	for (const nome of nomes
-		.map((n) => n.trim())
-		.filter((n) => !n.startsWith('Versão') && !['Sair do app', 'Limpar', 'Desempenho', 'Proteger'].includes(n))) {
+	for (const nome of nomes) {
 		await aba(nome);
 		const analisar = w.getByRole('button', { name: /^Analisar/ });
 		if (await analisar.count()) {

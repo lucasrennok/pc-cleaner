@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { jaComecou } from '../electron.ts';
 
 // O que as pessoas mais vêm fazer, do começo ao fim, contando os cliques. Se uma mudança esconder uma função ou puser
 // passos a mais, o teste avisa. Precisa de "npm run construir" antes. No Linux, rode com xvfb-run.
@@ -17,6 +18,7 @@ let cliques = 0;
 const tabela: string[] = [];
 
 before(async () => {
+	jaComecou(temp);
 	app = await _electron.launch({
 		executablePath: electron,
 		args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), raiz, '--demo'],
@@ -111,6 +113,23 @@ tarefa('desinstalar um programa', 4, async () => {
 	await clicar('Desinstalar', janela());
 	await w.locator('.faixa.certo').waitFor();
 });
+tarefa('permitir um pendrive que ficou travado', 4, async () => {
+	await aba('USB e pendrives');
+	await clicar(/^Analisar/);
+	await clicar('Desbloquear');
+	await clicar('Desbloquear e confiar', janela());
+	await w.getByText('Travado', { exact: true }).waitFor({ state: 'detached' });
+});
+
+tarefa('achar uma extensão estranha no navegador', 3, async () => {
+	await aba('Navegadores');
+	await clicar(/^Analisar/);
+	await w.getByText('Estranha', { exact: true }).waitFor();
+	await clicar('Como tirar');
+	await janela().getByText('opera://extensions').waitFor();
+	await w.keyboard.press('Escape');
+});
+
 tarefa('ligar a Vigia', 2, async () => {
 	await aba('Vigia');
 	await clicar('Ligar vigia');

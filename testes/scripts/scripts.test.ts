@@ -782,3 +782,62 @@ test('desinstalar: como administrador, um comando guardado na conta da pessoa n�
 	assert.equal(r.ok, false);
 	assert.match(r.erro, /sem administrador/);
 });
+
+const usbNoWindows = (mais: Record<string, unknown>[] = []) => ({
+	registro: Object.fromEntries(
+		[
+			['USB\\VID_0781&PID_5581\\SERIE', '{A}'],
+			['USBSTOR\\DISK&VEN_X\\SERIE&0', '{A}'],
+			['USB\\VID_1111&PID_2222\\5&1', '{00000000-0000-0000-FFFF-FFFFFFFFFFFF}'],
+			['SCSI\\DISK&VEN_INTERNO\\1', '{B}'],
+		].map(([id, c]) => [`HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\${id}`, { ContainerID: c! }]),
+	),
+	cim: {
+		Win32_PnPEntity: [
+			{ PNPDeviceID: 'USB\\VID_0781&PID_5581\\SERIE', PNPClass: 'USB', Name: 'Armazenamento em massa', Manufacturer: 'x' },
+			{ PNPDeviceID: 'USBSTOR\\DISK&VEN_X\\SERIE&0', PNPClass: 'DiskDrive', Name: 'Pendrive X', Manufacturer: 'x' },
+			{ PNPDeviceID: 'USB\\VID_1111&PID_2222\\5&1', PNPClass: 'Camera', Name: 'Câmera do notebook' },
+			{ PNPDeviceID: 'SCSI\\DISK&VEN_INTERNO\\1', PNPClass: 'DiskDrive', Name: 'SSD do Windows' },
+			...mais,
+		],
+		Win32_DiskDrive: [
+			{ Index: 0, PNPDeviceID: 'SCSI\\DISK&VEN_INTERNO\\1', Size: 1000 },
+			{ Index: 1, PNPDeviceID: 'USBSTOR\\DISK&VEN_X\\SERIE&0', Size: 32000 },
+		],
+	},
+});
+test('USB: junta as partes, acha a letra e deixa de fora o que é do próprio PC', pular, () => {
+	const { r } = rodar<{ aparelhos: { container: string; partes: unknown[] }[]; discos: Record<string, unknown>[] }>('usb', null, {
+		...usbNoWindows(),
+		particoes: [
+			{ DiskNumber: 0, DriveLetter: 'C', IsBoot: true },
+			{ DiskNumber: 1, DriveLetter: 'E' },
+		],
+	});
+	assert.deepEqual(
+		r.aparelhos.map((a) => [a.container, a.partes.length]),
+		[['{A}', 2]],
+	);
+	assert.deepEqual(r.discos, [{ id: 'USBSTOR\\DISK&VEN_X\\SERIE&0', container: '{A}', letras: ['E:'], bytes: 32000, sistema: false }]);
+});
+
+test('USB: trava e destrava só disco do USB, e nunca o do Windows', pular, () => {
+	const travar = (disco: string, sim: boolean, particoes: Record<string, unknown>[] = [{ DiskNumber: 1, DriveLetter: 'E' }]) =>
+		rodar<{ ok: boolean; erro: string | null }>('usb-travar', { disco, travar: sim }, { ...usbNoWindows(), particoes });
+	const pendrive = 'USBSTOR\\DISK&VEN_X\\SERIE&0';
+	const sim = travar(pendrive, true);
+	assert.deepEqual([sim.r.ok, sim.w.feitos], [true, [`desligou ${pendrive}`]]);
+	assert.deepEqual(travar(pendrive, false).w.feitos, [`ligou ${pendrive}`]);
+	for (const [disco, particoes] of [
+		[pendrive, [{ DiskNumber: 1, IsSystem: true }]],
+		['SCSI\\DISK&VEN_INTERNO\\1', []],
+		['USB\\VID_0781&PID_5581\\SERIE', []],
+		['HID\\TECLADO\\1', []],
+		['USBSTOR\\*', []],
+		['USBSTOR\\DISK&VEN_X\\SUMIU', []],
+	] as [string, Record<string, unknown>[]][]) {
+		const x = travar(disco, true, particoes);
+		assert.equal(x.r.ok, false, disco);
+		assert.deepEqual(x.w.feitos, [], disco);
+	}
+});

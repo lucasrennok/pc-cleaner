@@ -96,6 +96,9 @@ test('configuração inválida volta ao padrão', () => {
 	assert.deepEqual(validarConfig(null), CONFIG_PADRAO);
 	assert.deepEqual(validarConfig({ tema: 'rosa', discos: ['C:', '..\\', 3], diasBackup: -5, diasTemporarios: 'x' }), {
 		...CONFIG_PADRAO,
+		// Um arquivo que já existe é de quem já usava o app.
+		modo: 'completo',
+		comecou: true,
 		discos: ['C:'],
 		diasBackup: 1,
 	});

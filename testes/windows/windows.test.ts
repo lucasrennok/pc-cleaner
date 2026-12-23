@@ -51,6 +51,7 @@ test('cada script de leitura responde no formato que o app espera', opcoes, asyn
 		estabilidade: ['abertos', 'memoriaVirtual', 'discos'],
 		aparelhos: ['roteador', 'vizinhos', 'nomes', 'respondem', 'upnp'],
 		'ponto-restauracao': ['situacao', 'erro'],
+		usb: ['aparelhos', 'discos', 'desligados'],
 		problemas: ['secureBoot', 'certificados', 'drivers', 'clevo'],
 	};
 	for (const [nome, campos] of Object.entries(formatos))
