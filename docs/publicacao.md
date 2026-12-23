@@ -19,7 +19,7 @@ O app avisa quem usa assim que a versão é publicada. Por isso, vale gerar o in
 | Mudança que quebra algo (`feat!:` ou `BREAKING CHANGE`) | 0.4.0 vira 0.5.0. Depois da 1.0, 1.4.0 vira 2.0.0 |
 | Só `docs:`, `test:`, `ci:`, `build:` ou `chore:`        | Não publica                                       |
 
-A primeira versão usa o número do `package.json`.
+O número do `package.json` vale se estiver à frente do publicado. Para escolher o próximo, mude ele com `npm version 0.8.0 --no-git-tag-version`. Se ficar para trás, quem decide são os commits, pela tabela acima.
 
 ## Regras das branches
 

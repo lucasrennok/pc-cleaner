@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { lerCommit, montarNotas, proximaVersao } from '../ferramentas/versao.mjs';
+import { escolherVersao, lerCommit, montarNotas, proximaVersao } from '../ferramentas/versao.mjs';
 
 const c = (...t) => t.map(lerCommit);
 
@@ -43,4 +43,15 @@ test('repositório: nenhum dado de PC de verdade nos arquivos', () => {
 		.map((e) => `${e.parentPath}/${e.name}`)
 		.filter((a) => !a.endsWith('publicacao.test.mjs') && proibido.test(fs.readFileSync(a, 'utf8')));
 	assert.deepEqual(achados, []);
+});
+
+test('o número do package.json vale quando está à frente do publicado', () => {
+	const feat = [lerCommit('feat: algo')];
+	assert.equal(escolherVersao('0.5.0', feat, '0.7.0'), '0.7.0');
+	assert.equal(escolherVersao('0.7.0', feat, '0.8.0'), '0.8.0');
+	assert.equal(escolherVersao('0.9.0', feat, '0.10.0'), '0.10.0', 'compara números, e não letras');
+	assert.equal(escolherVersao('0.7.0', feat, '0.7.0'), '0.8.0', 'igual ao publicado, os commits decidem');
+	assert.equal(escolherVersao('0.8.0', feat, '0.7.9'), '0.9.0', 'nunca volta');
+	assert.equal(escolherVersao('0.7.0', feat, '0.8.0-beta'), '0.8.0');
+	assert.equal(escolherVersao('0.7.0', [lerCommit('docs: texto')], '0.8.0'), null, 'sem mudança no app, não publica');
 });
