@@ -1,5 +1,6 @@
 import type { Extensao } from '../compartilhado/tipos.ts';
 import { objeto, textos } from './guardar.ts';
+import { lerJsonDe } from './resposta.ts';
 
 // Compara as extensões instaladas com a loja oficial e com a lista de extensões maliciosas que o próprio VS Code usa.
 
@@ -54,7 +55,10 @@ export async function consultarLoja(ids: string[], buscar: Buscar = fetch): Prom
 	]);
 	if (!loja.ok) throw new Error(`A loja do VS Code respondeu ${loja.status}`);
 	if (!bloqueio.ok) throw new Error(`A lista de extensões maliciosas respondeu ${bloqueio.status}`);
-	return { loja: lerLoja(await loja.json()), maliciosas: textos(objeto(await bloqueio.json()).malicious).map((x) => x.toLowerCase()) };
+	return {
+		loja: lerLoja(await lerJsonDe(loja, 32 * 1024 * 1024)),
+		maliciosas: textos(objeto(await lerJsonDe(bloqueio, 32 * 1024 * 1024)).malicious).map((x) => x.toLowerCase()),
+	};
 }
 
 /** Verdadeiro quando `nova` é maior. Compara número por número. */

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { EmailVigiado, Vazamento } from '../compartilhado/tipos.ts';
 import { guardadoCifrado, objeto, textos } from './guardar.ts';
+import { lerJsonDe, lerTextoDe } from './resposta.ts';
 
 // Senhas: só os 5 primeiros caracteres do código da senha saem do PC. O Have I Been Pwned devolve todos os códigos
 // que começam assim, e a comparação é feita aqui. Ninguém do outro lado fica sabendo qual era.
@@ -15,7 +16,7 @@ export async function vezesVazada(senha: string, buscar: Buscar = buscarNaRede):
 	// O preenchimento esconde até o tamanho da resposta.
 	const r = await buscar(`https://api.pwnedpasswords.com/range/${codigo.slice(0, 5)}`, { headers: { 'Add-Padding': 'true' } });
 	if (!r.ok) throw new Error(`O Have I Been Pwned respondeu ${r.status}`);
-	const linha = (await r.text()).split(/\r?\n/).find((l) => l.startsWith(`${codigo.slice(5)}:`));
+	const linha = (await lerTextoDe(r)).split(/\r?\n/).find((l) => l.startsWith(`${codigo.slice(5)}:`));
 	return linha ? Number(linha.split(':')[1]) || 0 : 0;
 }
 
@@ -58,7 +59,7 @@ export function lerVazamentos(resposta: unknown): Vazamento[] {
 				.split(';')
 				.map((x) => x.trim())
 				.filter(Boolean)
-				.map((x) => DADOS[x.toLowerCase()] ?? x),
+				.map((x) => (Object.hasOwn(DADOS, x.toLowerCase()) ? DADOS[x.toLowerCase()]! : x)),
 			// Só "senha protegida de verdade" tira a pressa. Na dúvida, conta como exposta.
 			senha: /password/i.test(frase(d.xposed_data, 600)) && !/stronghash/i.test(frase(d.password_risk, 40)),
 		}))
@@ -95,7 +96,7 @@ export async function conferirEmail(bruto: unknown, buscar: Buscar = buscarNaRed
 	const r = await buscar(`https://api.xposedornot.com/v1/breach-analytics?email=${encodeURIComponent(email)}`);
 	if (r.status === 429) throw new Error('O limite de consultas grátis por hora acabou. Tente de novo mais tarde.');
 	if (!r.ok && r.status !== 404) throw new Error(`O XposedOrNot respondeu ${r.status}`);
-	const vazamentos = r.status === 404 ? [] : lerVazamentos(await r.json());
+	const vazamentos = r.status === 404 ? [] : lerVazamentos(await lerJsonDe(r));
 	const antes = guarda.ler().find((e) => e.email === email);
 	const conhecidos = new Set(antes?.vazamentos.map((v) => v.onde));
 	const item = { email, quando: Date.now(), vazamentos };
