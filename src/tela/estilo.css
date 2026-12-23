@@ -1445,3 +1445,43 @@ tr.estranho strong {
 tr.ausente td {
 	opacity: 0.6;
 }
+
+/* Tela pequena ou com o Windows muito ampliado: nada pode sair pela lateral */
+@media (max-width: 880px) {
+	main,
+	.topo {
+		padding-inline: 20px;
+	}
+	.barra-selecao {
+		margin-inline: -20px;
+		padding-inline: 20px;
+	}
+	.barra-selecao,
+	.cabecalho,
+	.cabecalho .acoes,
+	.grupo > header,
+	.linha,
+	.nota,
+	.modo-jogo-topo {
+		flex-wrap: wrap;
+	}
+	.cabecalho .acoes {
+		flex: initial;
+		justify-content: flex-start;
+	}
+	.linha-texto,
+	.nota p,
+	.modo-jogo-topo > div {
+		flex-basis: 260px;
+	}
+	.fichas {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	main table {
+		display: block;
+		overflow-x: auto;
+	}
+	.legenda {
+		flex-wrap: wrap;
+	}
+}

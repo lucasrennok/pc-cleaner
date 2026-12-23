@@ -123,12 +123,13 @@ function ModoJogo() {
 }
 
 function Programas({ itens }: { itens: ProgramaPesado[] }) {
-	const { mudar, mudando, avisar, analisar } = useLoja();
+	const { mudar, mudando, avisar, trocar } = useLoja();
 	const [fechando, setFechando] = useState<ProgramaPesado | null>(null);
 	const o = useOrdem(itens, { nome: (p) => p.nome, cpu: (p) => p.cpu, memoria: (p) => p.memoria, noJogo: (p) => p.noJogo });
 	const escolher = (p: ProgramaPesado, acao: AcaoPrograma | null) =>
 		void api.programaNoJogo(p.id, acao).then(
-			() => analisar('otimizacao'),
+			// Mostra a escolha na hora. Medir tudo de novo levaria uns 5 segundos, com o campo parado.
+			() => trocar('otimizacao', (d) => ({ ...d, programas: d.programas.map((x) => (x.id === p.id ? { ...x, noJogo: acao } : x)) })),
 			(e: Error) => avisar({ tipo: 'erro', titulo: e.message, linhas: [] }),
 		);
 	return (
@@ -199,8 +200,18 @@ function Programas({ itens }: { itens: ProgramaPesado[] }) {
 	);
 }
 
+/** Marca ou desmarca um ajuste para o modo jogo e já mostra a escolha. */
+function useNoModoJogo() {
+	const { trocar } = useLoja();
+	return (id: string, ligar: boolean) =>
+		void api
+			.ajusteNoJogo(id, ligar)
+			.then(() => trocar('otimizacao', (d) => ({ ...d, ajustes: d.ajustes.map((a) => (a.id === id ? { ...a, noJogo: ligar } : a)) })));
+}
+
 function Energia({ e, ajuste }: { e: PlanoDeEnergia; ajuste: Ajuste | undefined }) {
-	const { mudar, mudando, analisar } = useLoja();
+	const { mudar, mudando } = useLoja();
+	const noModoJogo = useNoModoJogo();
 	return (
 		<Secao titulo="Plano de energia">
 			<div className="linha">
@@ -217,11 +228,7 @@ function Energia({ e, ajuste }: { e: PlanoDeEnergia; ajuste: Ajuste | undefined 
 				{e.mudar && ajuste && (
 					<>
 						<label className="opcao-curta">
-							<input
-								type="checkbox"
-								checked={ajuste.noJogo}
-								onChange={(x) => void api.ajusteNoJogo('energia', x.target.checked).then(() => analisar('otimizacao'))}
-							/>
+							<input type="checkbox" checked={ajuste.noJogo} onChange={(x) => noModoJogo('energia', x.target.checked)} />
 							Só no modo jogo
 						</label>
 						<button
@@ -262,7 +269,8 @@ function Energia({ e, ajuste }: { e: PlanoDeEnergia; ajuste: Ajuste | undefined 
 }
 
 function Ajustes({ itens }: { itens: Ajuste[] }) {
-	const { mudar, mudando, estado, analisar } = useLoja();
+	const { mudar, mudando, estado } = useLoja();
+	const noModoJogo = useNoModoJogo();
 	const [fazendo, setFazendo] = useState<{ a: Ajuste; acao: 'aplicar' | 'voltar' } | null>(null);
 	const pode = (a: Ajuste) => !a.precisaAdmin || estado.administrador || estado.demonstracao;
 	return (
@@ -278,11 +286,7 @@ function Ajustes({ itens }: { itens: Ajuste[] }) {
 					{a.pronto && <Etiqueta tom="certo">{a.mudado ? 'Mudado pelo app' : 'Já está assim'}</Etiqueta>}
 					{a.podeNoJogo && (!a.pronto || a.noJogo) && (
 						<label className="opcao-curta">
-							<input
-								type="checkbox"
-								checked={a.noJogo}
-								onChange={(e) => void api.ajusteNoJogo(a.id, e.target.checked).then(() => analisar('otimizacao'))}
-							/>
+							<input type="checkbox" checked={a.noJogo} onChange={(e) => noModoJogo(a.id, e.target.checked)} />
 							No modo jogo
 						</label>
 					)}

@@ -115,7 +115,7 @@ interface LojaGeral {
 	analisar(...chaves: Chave[]): Promise<void>;
 	/** Faz uma mudança no PC, mostra o resultado e atualiza as listas afetadas. */
 	mudarEm(aba: string, ...args: Parameters<Loja['mudar']>): Promise<void>;
-	trocar<K extends Chave>(chave: K, valor: Dados[K]): void;
+	trocar<K extends Chave>(chave: K, valor: Dados[K] | ((antes: Dados[K]) => Dados[K])): void;
 	salvarConfig(c: Partial<Config>): Promise<void>;
 	restaurarConfig(): Promise<void>;
 	/** Situação da senha mestra, usada pelas abas Senhas e Temperaturas. */
@@ -152,8 +152,18 @@ export function ProvedorLoja({ inicial, children }: { inicial: Estado; children:
 	const [aviso, setAviso] = useState<Aviso | null>(null);
 	const [cofre, setCofre] = useState<EstadoCofre | null>(null);
 	const emLeitura = useRef(new Set<Chave>());
+	const reler = useRef(new Set<Chave>());
 
 	useEffect(() => aoProgredir((p) => setProgresso(p.texto)), []);
+	// Um botão que falha sem ninguém tratar pareceria quebrado: a pessoa clica e nada acontece.
+	useEffect(() => {
+		const falhou = (e: PromiseRejectionEvent) => {
+			e.preventDefault();
+			setAviso({ tipo: 'erro', titulo: 'Não deu certo', linhas: [texto(e.reason)] });
+		};
+		window.addEventListener('unhandledrejection', falhou);
+		return () => window.removeEventListener('unhandledrejection', falhou);
+	}, []);
 	// O cofre tranca sozinho no processo principal; aqui a tela acompanha.
 	useEffect(() => {
 		const ler = () => void api.estadoCofre().then(setCofre, () => {});
@@ -169,8 +179,11 @@ export function ProvedorLoja({ inicial, children }: { inicial: Estado; children:
 			emLeitura.current.add(chave);
 			setLendo(new Set(emLeitura.current));
 			try {
-				const valor = await BUSCAR[chave]();
-				setDados((d) => ({ ...d, [chave]: valor }));
+				do {
+					reler.current.delete(chave);
+					const valor = await BUSCAR[chave]();
+					setDados((d) => ({ ...d, [chave]: valor }));
+				} while (reler.current.has(chave));
 			} catch (erro) {
 				setAviso({
 					tipo: 'erro',
@@ -203,6 +216,8 @@ export function ProvedorLoja({ inicial, children }: { inicial: Estado; children:
 				});
 				setProgresso('');
 			}
+			// Uma leitura que começou antes da mudança mostraria a lista antiga, então ela é refeita.
+			for (const c of atualizar) if (emLeitura.current.has(c)) reler.current.add(c);
 			await analisar(...atualizar);
 		},
 		[analisar],
@@ -217,7 +232,13 @@ export function ProvedorLoja({ inicial, children }: { inicial: Estado; children:
 		}
 	}, []);
 
-	const trocar = useCallback<LojaGeral['trocar']>((chave, v) => setDados((d) => ({ ...d, [chave]: v })), []);
+	const trocar = useCallback(<K extends Chave>(chave: K, v: Dados[K] | ((antes: Dados[K]) => Dados[K])) => {
+		setDados((d) => {
+			if (typeof v !== 'function') return { ...d, [chave]: v };
+			const antes = d[chave];
+			return antes === undefined ? d : { ...d, [chave]: v(antes) };
+		});
+	}, []);
 
 	const valor = useMemo<LojaGeral>(
 		() => ({
