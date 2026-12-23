@@ -174,7 +174,12 @@ rodadas('ventoinha: nunca fica lenta com o PC quente, e tudo volta ao sair', asy
 
 rodadas('modo jogo: o Windows volta ao que era, mesmo se o app cair no meio', async (s) => {
 	const DVR = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR';
-	const valores = new Map<string, number | null>([
+	const MOUSE = 'HKCU:\\Control Panel\\Mouse';
+	const valores = new Map<string, number | string | null>([
+		['HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications|ToastEnabled', s.um([0, 1, null])],
+		[`${MOUSE}|MouseSpeed`, s.um(['0', '1'])],
+		[`${MOUSE}|MouseThreshold1`, s.um(['0', '6'])],
+		[`${MOUSE}|MouseThreshold2`, s.um(['0', '10', null])],
 		[`${DVR}|HistoricalCaptureEnabled`, s.um([0, 1, null])],
 		[`${DVR}|AppCaptureEnabled`, s.um([0, 1, null])],
 		['HKCU:\\System\\GameConfigStore|GameDVR_Enabled', s.um([0, 1, null])],
@@ -182,7 +187,8 @@ rodadas('modo jogo: o Windows volta ao que era, mesmo se o app cair no meio', as
 	const planos = ['381b4222-f694-41f0-9685-ff5bb260df2e', '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'];
 	let plano = s.um(planos);
 	const servicos = new Map([['wuauserv', { inicio: 'Manual', rodando: s.chance(0.5) }]]);
-	const foto = () => JSON.stringify([[...valores], plano, [...servicos]]);
+	let wifi = s.um([0, 1, 2, 3]);
+	const foto = () => JSON.stringify([[...valores], plano, [...servicos], wifi]);
 	const antes = foto();
 	let morto = false;
 	const viver = () => {
@@ -196,13 +202,15 @@ rodadas('modo jogo: o Windows volta ao que era, mesmo se o app cair no meio', as
 		servicos: [...servicos].map(([nome, estado]) => ({ nome, estado: { ...estado } })),
 		plano,
 		planos,
+		wifi,
 	});
 	const aplicar = (arriscado: boolean) => async (ops: Op[]) =>
 		ops.map((o) => {
 			if (arriscado) viver();
 			if (o.tipo === 'valor') valores.set(`${o.chave}|${o.nome}`, o.valor);
 			else if (o.tipo === 'plano') plano = o.guid;
-			else servicos.get(o.nome)!.rodando = o.rodar;
+			else if (o.tipo === 'wifi') wifi = o.nivel;
+			else if (o.tipo === 'servico') servicos.get(o.nome)!.rodando = o.rodar;
 			return { ok: true, erro: null };
 		});
 	const montar = (arriscado: boolean) =>
@@ -218,6 +226,7 @@ rodadas('modo jogo: o Windows volta ao que era, mesmo se o app cair no meio', as
 			anotar: () => {},
 		});
 	const m = montar(true);
+	m.mudarPreferencias((p) => ({ ...p, ajustes: [...p.ajustes, 'mouse', 'wifi'] }));
 	await m.ligar(0).catch(() => {});
 	if (!morto) await m.desligar().catch(() => {});
 	// Abre o app de novo, agora sem falhas.

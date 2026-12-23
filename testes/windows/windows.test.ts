@@ -45,6 +45,8 @@ test('cada script de leitura responde no formato que o app espera', opcoes, asyn
 			'scripts',
 			'injetadas',
 		],
+		vigiados: ['drivers', 'assinaturas', 'secureBoot', 'modoDeTeste'],
+		estabilidade: ['abertos', 'memoriaVirtual', 'discos'],
 		aparelhos: ['roteador', 'vizinhos', 'nomes', 'respondem', 'upnp'],
 		problemas: ['secureBoot', 'certificados', 'drivers', 'clevo'],
 	};

@@ -34,6 +34,9 @@ after(async () => {
 const botao = (nome: string) => w.getByRole('button', { name: nome, exact: true });
 const aba = (nome: string) => w.getByRole('navigation', { name: 'Abas' }).getByRole('button', { name: nome, exact: true }).click();
 let codigo = '';
+const foto = async (nome: string) => {
+	if (process.env.FOTOS) await w.screenshot({ path: path.join(process.env.FOTOS, `${nome}.png`) });
+};
 
 test('na primeira abertura, só aceita a senha mestra depois de anotada', async () => {
 	const lugar = w.locator('.codigo', { hasText: '-' });
@@ -63,6 +66,48 @@ test('todas as abas abrem e analisam sem quebrar', async () => {
 	}
 });
 
+test('integridade: separa os grupos e "Eu conheço" tira da lista', async () => {
+	await aba('Integridade');
+	await botao('Verificar arquivos').click();
+	const conferir = w.locator('details', { hasText: 'Para conferir' }).first();
+	await conferir.getByText('Sinal de adulteração').waitFor();
+	await w.getByText('Agende no Microsoft Defender').waitFor();
+	await conferir.locator('.linha', { hasText: 'hosts' }).getByRole('button', { name: 'Eu conheço' }).click();
+	await botao('Sim, está certo').click();
+	await conferir.locator('.linha', { hasText: 'hosts' }).waitFor({ state: 'detached' });
+	await foto('integridade');
+});
+
+test('aparelhos: apelido, portas só quando pede e desconhecido em vermelho', async () => {
+	await aba('Rede');
+	await w.getByRole('button', { name: /^Procurar (aparelhos|de novo)/ }).click();
+	const camera = w.getByRole('row', { name: /192\.168\.0\.47/ });
+	await camera.waitFor();
+	assert.equal(await camera.getByText('554').count(), 0);
+	await camera.getByRole('button', { name: 'Escanear' }).click();
+	await camera.getByText('Câmera', { exact: true }).waitFor();
+	await camera.getByRole('button', { name: 'Apelido de 192.168.0.47' }).click();
+	await w.getByLabel('Como você chama esse aparelho').fill('Câmera da garagem');
+	await botao('Salvar').click();
+	await w.getByText('Câmera da garagem').waitFor();
+	await camera.getByRole('button', { name: 'Não reconheço' }).click();
+	await botao('Entendi').click();
+	await w.locator('tr.estranho', { hasText: 'Câmera da garagem' }).waitFor();
+	await foto('aparelhos');
+});
+
+test('otimização: medidor desligado por padrão, placa por jogo e ganho pequeno sinalizado', async () => {
+	await aba('Otimização');
+	assert.equal(await botao('Escolher o jogo aberto').count(), 0);
+	await w.getByLabel('Usar o medidor').click();
+	await w.getByText('Melhorou').waitFor();
+	const corrida = w.locator('.linha', { hasText: 'corrida.exe' });
+	await corrida.getByRole('button', { name: 'Usar a placa forte' }).click();
+	await corrida.getByText('Placa forte', { exact: true }).waitFor();
+	assert.ok((await w.getByText('Ganho pequeno').count()) >= 2);
+	await foto('fps');
+});
+
 test('firewall: separa rede de casa e internet, e os detalhes dizem quem é', async () => {
 	await aba('Firewall');
 	await w.getByRole('heading', { name: /Da sua rede/ }).waitFor();
@@ -76,7 +121,6 @@ test('firewall: separa rede de casa e internet, e os detalhes dizem quem é', as
 	await varredura.getByText('Varredura de 96 portas').waitFor();
 	await varredura.getByRole('button', { name: 'Detalhes' }).click();
 	await w.getByText('Provedor de Exemplo', { exact: true }).waitFor();
-	if (process.env.FOTO) await w.screenshot({ path: process.env.FOTO });
 });
 
 test('nada é apagado sem confirmar', async () => {
@@ -315,6 +359,29 @@ test('otimização: mostra o plano de energia em uso e troca pelo recomendado', 
 	await w.getByText('Em uso agora: Alto desempenho').waitFor();
 	await botao('Voltar como era').first().click();
 	await w.getByText('Em uso agora: Equilibrado').waitFor();
+});
+
+test('senha esquecida: só com APAGAR digitado, e o cofre antigo volta com a senha dele', async () => {
+	await aba('Senhas');
+	if (await botao('Trancar').count()) await botao('Trancar').click();
+	await botao('Esqueci a senha mestra').click();
+	assert.ok(await botao('Gerar senha nova').isDisabled());
+	await foto('esqueci');
+	await w.getByLabel(/Digite APAGAR/).fill('apagar');
+	await botao('Gerar senha nova').click();
+	const lugar = w.locator('.codigo', { hasText: '-' });
+	await lugar.waitFor();
+	const novo = (await lugar.innerText()).trim();
+	assert.notEqual(novo, codigo);
+	await botao('Já anotei').click();
+	await w.locator('.codigo-final').fill(novo.slice(-5));
+	await botao('Criar senha mestra').last().click();
+	await w.getByText('Cofre antigo, trancado desde').waitFor();
+	await botao('Recuperar contas').click();
+	await w.getByLabel('Senha mestra antiga', { exact: true }).fill(codigo);
+	await botao('Recuperar').click();
+	await w.getByText('contas recuperadas do cofre antigo').waitFor();
+	assert.equal(await w.getByText('Cofre antigo, trancado desde').count(), 0);
 });
 
 test('mostra que há versão nova', async () => {

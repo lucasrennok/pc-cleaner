@@ -21,7 +21,11 @@ before(() => {
 	pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-cleaner-ps-'));
 	const sistema = path.join(pasta, 'Windows', 'System32');
 	fs.mkdirSync(sistema, { recursive: true });
-	fs.writeFileSync(path.join(sistema, 'powercfg.exe'), '#!/bin/sh\necho "GUID: 381b4222-f694-41f0-9685-ff5bb260df2e"\n', { mode: 0o755 });
+	fs.writeFileSync(
+		path.join(sistema, 'powercfg.exe'),
+		'#!/bin/sh\nif [ "$1" = /query ]; then printf "Indice AC: 0x00000002\\nIndice DC: 0x00000003\\n"; else echo "GUID: 381b4222-f694-41f0-9685-ff5bb260df2e"; fi\n',
+		{ mode: 0o755 },
+	);
 });
 // Se um teste falha no meio, o leitor dele não pode ficar aberto e prender os outros.
 const leitores: ChildProcess[] = [];
@@ -32,6 +36,11 @@ after(() => {
 
 interface Mundo {
 	vizinhos: Record<string, unknown>[];
+	placas: Record<string, unknown>[];
+	discos: Record<string, unknown>[];
+	particoes: Record<string, unknown>[];
+	assinados: Record<string, string>;
+	processos: Record<string, unknown>[];
 	rotas: Record<string, unknown>[];
 	registro: Record<string, Record<string, unknown>>;
 	servicos: Record<string, { inicio: string; rodando: boolean }>;
@@ -99,8 +108,12 @@ test('ajustes: aplicar e voltar deixa o Windows exatamente como estava', pular, 
 			WSearch: { inicio: 'Automatic', rodando: false },
 			WinDefend: { inicio: 'Automatic', rodando: true },
 		},
+		cim: { Win32_OptionalFeature: [{ Name: 'VirtualMachinePlatform', InstallState: 1 }] },
+		placas: [{ PhysicalMediaType: 'Native 802.11' }],
 	};
 	const { r: lido } = rodar<EstadoWindows>('ajustes', { acao: 'ler', ...paraLer }, antes);
+	assert.equal(lido.wifi, 2, 'o valor na tomada, e não o da bateria');
+	assert.deepEqual(lido.recursos, [{ nome: 'VirtualMachinePlatform', ligado: true }]);
 	const aplicaveis = DEFINICOES.filter(
 		(d) => !d.plano && !d.soNoJogo && (!d.servico || lido.servicos.find((s) => s.nome === d.servico)?.estado),
 	);
@@ -111,11 +124,15 @@ test('ajustes: aplicar e voltar deixa o Windows exatamente como estava', pular, 
 		meio.r.every((x) => x.ok),
 		JSON.stringify(meio.r),
 	);
+	assert.equal(meio.r.length, ops.length, 'uma resposta por operação, e nada no meio');
+	assert.equal(meio.w.registro['HKCU:\\Control Panel\\Mouse']!.MouseSpeed, '0');
+	assert.equal(meio.w.cim!.Win32_OptionalFeature![0]!.InstallState, 2);
 	assert.deepEqual(meio.w.servicos.DiagTrack, { inicio: 'Disabled', rodando: false });
 	assert.deepEqual(meio.w.servicos.WinDefend, antes.servicos!.WinDefend);
 	const fim = rodar<Resposta>('ajustes', { acao: 'aplicar', ops: volta }, meio.w);
 	assert.ok(fim.r.every((x) => x.ok));
 	assert.deepEqual(fim.w.servicos, antes.servicos);
+	assert.equal(fim.w.cim!.Win32_OptionalFeature![0]!.InstallState, 1);
 	for (const [c, v] of Object.entries(antes.registro!)) assert.deepEqual(fim.w.registro[c], v, c);
 	// Uma chave que o app criou pode sobrar, mas vazia.
 	for (const [c, v] of Object.entries(fim.w.registro)) if (!antes.registro![c]) assert.deepEqual(v, {}, c);
@@ -585,4 +602,81 @@ test('aparelhos: diz quem respondeu, o MAC e o roteador, sem travar com endereç
 		r.nomes.map((n) => n.ip),
 		['127.0.0.1'],
 	);
+});
+
+test('aparelhos: varrendo, só procura o nome de quem existe na própria rede', pular, () => {
+	const { r } = rodar<AparelhosBrutos>(
+		'aparelhos',
+		{ locais: ['127.0.0.1', '127.0.0.2'], varrer: true, nomes: [] },
+		{
+			vizinhos: [
+				{ IPAddress: '127.0.0.1', LinkLayerAddress: 'F0-B4-29-01-02-03', State: 'Stale' },
+				{ IPAddress: '203.0.113.9', LinkLayerAddress: 'F0-B4-29-01-02-04', State: 'Reachable' },
+			],
+		},
+	);
+	assert.equal(r.vizinhos.length, 2);
+	assert.ok(r.nomes.every((n) => n.ip === '127.0.0.1'));
+});
+
+test('vigiados: diz os drivers em uso, quem assina e o modo de teste', pular, () => {
+	const controle = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control';
+	type Leitura = { drivers: string[]; assinaturas: unknown[]; secureBoot: boolean | null; modoDeTeste: boolean };
+	const mundo: Partial<Mundo> = {
+		registro: {
+			[controle]: { SystemStartOptions: ' TESTSIGNING  NOEXECUTE=OPTIN' },
+			[`${controle}\\SecureBoot\\State`]: { UEFISecureBootEnabled: 1 },
+		},
+		cim: {
+			Win32_SystemDriver: [
+				{ State: 'Running', PathName: 'C:\\Drivers\\vivo.sys' },
+				{ State: 'Stopped', PathName: 'C:\\Drivers\\parado.sys' },
+			],
+		},
+		assinados: { 'bom.sys': 'Empresa' },
+	};
+	const { r } = rodar<Leitura>('vigiados', { assinar: [] }, mundo);
+	assert.deepEqual([r.drivers, r.assinaturas, r.secureBoot, r.modoDeTeste], [['C:\\Drivers\\vivo.sys'], [], true, true]);
+	const dois = rodar<Leitura>('vigiados', { assinar: ['/x/bom.sys', '/x/ruim.sys'] }, { ...mundo, registro: {} }).r;
+	assert.deepEqual(dois.assinaturas, [
+		{ caminho: '/x/bom.sys', situacao: 'Valid', dono: 'Empresa' },
+		{ caminho: '/x/ruim.sys', situacao: 'NotSigned', dono: '' },
+	]);
+	assert.deepEqual([dois.drivers, dois.secureBoot, dois.modoDeTeste], [[], null, false]);
+});
+
+test('placa por jogo: grava, apaga e recusa o que não é programa', pular, () => {
+	const chave = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
+	const jogo = 'D:\\Jogos\\jogo.exe';
+	const mundo: Partial<Mundo> = { registro: {}, cim: { Win32_VideoController: [{ Name: 'Intel' }, { Name: 'NVIDIA' }] } };
+	const um = rodar<{ ok: boolean }>('placa-jogo', { acao: 'gravar', caminho: jogo, valor: 'GpuPreference=2;' }, mundo);
+	assert.deepEqual([um.r.ok, um.w.registro[chave]], [true, { [jogo]: 'GpuPreference=2;' }]);
+	const lido = rodar<{ placas: string[]; escolhas: unknown[] }>('placa-jogo', { acao: 'ler' }, um.w).r;
+	assert.deepEqual(lido, { placas: ['Intel', 'NVIDIA'], escolhas: [{ caminho: jogo, valor: 'GpuPreference=2;' }] });
+	assert.deepEqual(rodar('placa-jogo', { acao: 'gravar', caminho: jogo, valor: null }, um.w).w.registro[chave], {});
+	assert.equal(
+		rodar<{ ok: boolean }>('placa-jogo', { acao: 'gravar', caminho: 'DirectXUserGlobalSettings', valor: 'x' }, um.w).r.ok,
+		false,
+	);
+});
+
+test('estabilidade: lê a memória virtual, os discos e quem está aberto', pular, () => {
+	const mundo: Partial<Mundo> = {
+		processos: [{ ProcessName: 'Medal' }, { ProcessName: 'Medal' }],
+		cim: {
+			Win32_ComputerSystem: [{ AutomaticManagedPagefile: false }],
+			Win32_LogicalDisk: [
+				{ DeviceID: 'D:', DriveType: 3, Size: 100, FreeSpace: 5 },
+				{ DeviceID: 'E:', DriveType: 5, Size: 100, FreeSpace: 0 },
+			],
+		},
+		discos: [{ DeviceId: '1', MediaType: 'HDD' }],
+		particoes: [{ DriveLetter: 'D', DiskNumber: 1 }],
+	};
+	assert.deepEqual(rodar('estabilidade', null, mundo).r, {
+		abertos: ['Medal'],
+		memoriaVirtual: false,
+		discos: [{ letra: 'D:', livre: 5, total: 100, tipo: 'HDD' }],
+	});
+	assert.deepEqual(rodar('estabilidade', { soAbertos: true }, mundo).r, { abertos: ['Medal'], memoriaVirtual: null, discos: [] });
 });

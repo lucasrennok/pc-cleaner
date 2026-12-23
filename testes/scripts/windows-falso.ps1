@@ -47,6 +47,12 @@ function global:Set-NetFirewallProfile { param([switch]$All, $Name, $Enabled, $A
 function global:Get-CimInstance { param($ClassName, $Namespace, $Filter, $ErrorAction) foreach ($x in @($global:W.cim[$ClassName])) { if ($x) { [pscustomobject]$x } } }
 function global:Get-Process { foreach ($x in @($global:W.processos)) { if ($x) { [pscustomobject]$x } } }
 function global:Get-NetTCPConnection { param($State, $ErrorAction) }
+function global:Get-NetAdapter { param([switch]$Physical) foreach ($x in @($global:W.placas)) { if ($x) { [pscustomobject]$x } } }
+function global:Get-PhysicalDisk { foreach ($x in @($global:W.discos)) { if ($x) { [pscustomobject]$x } } }
+function global:Get-Partition { foreach ($x in @($global:W.particoes)) { if ($x) { [pscustomobject]$x } } }
+function global:Mudar-Recurso($n, $v) { foreach ($x in @($global:W.cim.Win32_OptionalFeature)) { if ($x.Name -eq $n) { $x.InstallState = $v } } }
+function global:Enable-WindowsOptionalFeature { param([switch]$Online, $FeatureName, [switch]$All, [switch]$NoRestart, $WarningAction, $ErrorAction) Mudar-Recurso $FeatureName 1 }
+function global:Disable-WindowsOptionalFeature { param([switch]$Online, $FeatureName, [switch]$NoRestart, $WarningAction, $ErrorAction) Mudar-Recurso $FeatureName 2 }
 function global:Get-NetNeighbor { foreach ($x in @($global:W.vizinhos)) { if ($x) { [pscustomobject]$x } } }
 function global:Get-NetRoute { param($DestinationPrefix) foreach ($x in @($global:W.rotas)) { if ($x) { [pscustomobject]$x } } }
 
