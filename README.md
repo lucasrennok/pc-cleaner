@@ -86,16 +86,17 @@ Abra <http://localhost:6080/vnc_lite.html>. Só o seu PC consegue acessar.
 
 ## Para quem vai mexer no código
 
-| Comando                | O que faz                                                         |
-| ---------------------- | ----------------------------------------------------------------- |
-| `npm run demo`         | Abre com dados inventados, sem mexer no PC                        |
-| `npm run verificar`    | Tipos, ESLint, formatação e testes                                |
-| `npm run test:scripts` | Scripts do PowerShell em um Windows de mentira. Precisa do `pwsh` |
-| `npm run test:caos`    | Sorteia falhas, como disco cheio e PC desligando no meio          |
-| `npm run test:telas`   | Usa o app na demonstração, como uma pessoa usaria                 |
-| `npm run test:pessoas` | Oito perfis de pessoa usam o app ao acaso, e as tarefas comuns    |
-| `npm run test:mutacao` | Estraga o código de propósito e vê se os testes percebem          |
-| `npm run instalador`   | Gera o `.exe` na pasta `instalador`                               |
+| Comando                  | O que faz                                                         |
+| ------------------------ | ----------------------------------------------------------------- |
+| `npm run demo`           | Abre com dados inventados, sem mexer no PC                        |
+| `npm run verificar`      | Tipos, ESLint, formatação e testes                                |
+| `npm run test:scripts`   | Scripts do PowerShell em um Windows de mentira. Precisa do `pwsh` |
+| `npm run test:caos`      | Sorteia falhas, como disco cheio e PC desligando no meio          |
+| `npm run test:telas`     | Usa o app na demonstração, como uma pessoa usaria                 |
+| `npm run test:pessoas`   | Oito perfis de pessoa usam o app ao acaso, e as tarefas comuns    |
+| `npm run test:invasores` | Repete os ataques do teste de invasão                             |
+| `npm run test:mutacao`   | Estraga o código de propósito e vê se os testes percebem          |
+| `npm run instalador`     | Gera o `.exe` na pasta `instalador`                               |
 
 Os detalhes estão em [CONTRIBUTING.md](CONTRIBUTING.md), [docs/testes.md](docs/testes.md) e [docs/seguranca.md](docs/seguranca.md).
 
@@ -151,6 +152,8 @@ Só o caminho do Clevo foi usado em um notebook de verdade. Os outros seguem os 
 - Juntar uma cópia soma as contas. Nenhuma senha sua é trocada, e contas idênticas não se repetem.
 - A senha copiada não entra no histórico do Windows (Win+V) e some em 30 segundos.
 - Isso protege o arquivo. Não protege de um vírus que já esteja no PC enquanto as senhas estão abertas.
+
+A **cópia automática** guarda uma cópia criptografada em outro disco ou pendrive a cada mudança. Ficam as 10 últimas, e só abrem com a senha mestra.
 
 ## O que sai para a internet
 

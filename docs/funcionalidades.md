@@ -101,6 +101,20 @@ Na primeira vez, o app anota o código SHA-256 de cada arquivo. Depois, compara.
 
 Ninguém consegue recuperar a senha. **Esqueci a senha mestra** começa um gerenciador vazio, só com o app aberto como administrador e com a palavra APAGAR digitada. O cofre antigo fica guardado por 30 dias, ainda trancado, e volta se você lembrar a senha dele.
 
+### Cópia automática das senhas
+
+- Na aba Senhas, escolha uma pasta em outro disco ou pendrive. A cada mudança o app guarda uma cópia, e ficam as 10 últimas.
+- Sem o pendrive, o app tenta de novo sozinho e avisa depois de 3 dias.
+- Trocar a senha mestra apaga as cópias que abriam com a antiga.
+
+### Ponto de restauração
+
+- Antes de mexer no registro ou em um ajuste do sistema, o app pede um ponto ao Windows, além do backup dele. Precisa de administrador e da Proteção do Sistema ligada. O Windows cria no máximo um por dia.
+
+### Tamanho do texto
+
+- De 90% a 150% nas Configurações, ou com Ctrl e as teclas + e -. Ctrl 0 volta ao normal.
+
 ### Medidor de FPS
 
 - Vem desligado. Usa o PresentMon, da Intel, que lê os avisos do Windows e não entra no jogo.
@@ -159,6 +173,7 @@ Quem a Vigia ou você barrar aparece na aba Firewall. **Liberar** solta. **Foi e
 - E-mail em vazamento novo, uma vez por semana.
 - Internet instável e sinais de ataque. Se você ligar, bloqueia a origem por 1 hora.
 - Atualização importante pendente.
+- Disco que avisou que vai falhar, SSD com 80% ou mais da vida útil gasta e erros de leitura aumentando.
 
 As verificações diárias e semanais lembram quando rodaram, mesmo que o app feche. Aparelhos novos só são procurados nas redes onde você já procurou, para o app não sair perguntando no Wi-Fi da faculdade ou do trabalho.
 

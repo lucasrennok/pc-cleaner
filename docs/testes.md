@@ -2,15 +2,16 @@
 
 Nenhum teste mexe no PC de quem roda. Os que precisam do Windows usam um de mentira, e os que mudam um Windows de verdade se recusam a rodar fora da máquina descartável do GitHub.
 
-| Tipo                | Comando                | Como funciona                                                                                                  |
-| ------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Unidade e regressão | `npm test`             | Uma pasta temporária faz o papel do disco. Todo defeito corrigido ganha um teste                               |
-| Scripts             | `npm run test:scripts` | Roda os `.ps1` reais no PowerShell 7, com registro, serviços, firewall e ventoinha trocados por versões falsas |
-| Caos                | `npm run test:caos`    | Sorteia falhas e confere uma regra no fim                                                                      |
-| Telas               | `npm run test:telas`   | Abre o app na demonstração e usa como uma pessoa. No Linux: `xvfb-run -a npm run test:telas`                   |
-| Pessoas             | `npm run test:pessoas` | Oito pessoas inventadas usam a demonstração ao acaso, e as tarefas mais comuns contam os cliques               |
-| Mutação             | `npm run test:mutacao` | O Stryker estraga o código e vê se algum teste percebe. Leva uns 10 minutos                                    |
-| Windows real        | Só na pipeline         | Lê e muda um Windows do GitHub com o PowerShell 5.1                                                            |
+| Tipo                | Comando                  | Como funciona                                                                                                               |
+| ------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Unidade e regressão | `npm test`               | Uma pasta temporária faz o papel do disco. Todo defeito corrigido ganha um teste                                            |
+| Scripts             | `npm run test:scripts`   | Roda os `.ps1` reais no PowerShell 7, com registro, serviços, firewall e ventoinha trocados por versões falsas              |
+| Caos                | `npm run test:caos`      | Sorteia falhas e confere uma regra no fim                                                                                   |
+| Telas               | `npm run test:telas`     | Abre o app na demonstração e usa como uma pessoa. No Linux: `xvfb-run -a npm run test:telas`                                |
+| Pessoas             | `npm run test:pessoas`   | Oito pessoas inventadas usam a demonstração ao acaso, e as tarefas mais comuns contam os cliques                            |
+| Invasores           | `npm run test:invasores` | Quatro invasores tentam virar administrador, abrir o cofre e quebrar o app. Veja [Segurança](seguranca.md#teste-de-invasão) |
+| Mutação             | `npm run test:mutacao`   | O Stryker estraga o código e vê se algum teste percebe. Leva uns 10 minutos                                                 |
+| Windows real        | Só na pipeline           | Lê e muda um Windows do GitHub com o PowerShell 5.1                                                                         |
 
 ## O cofre de senhas
 
