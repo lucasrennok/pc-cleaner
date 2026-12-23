@@ -31,8 +31,12 @@ function global:Get-ItemProperty { param($Path, $LiteralPath, $Name) $c = Chave 
 function global:New-ItemProperty { param($Path, $LiteralPath, $Name, $Value, $PropertyType, [switch]$Force, $ErrorAction)
     if ($LiteralPath -like 'HKLM:*' -and $global:W.semAdmin) { throw 'Acesso negado' }; $global:W.registro[$LiteralPath][$Name] = $Value }
 function global:Set-ItemProperty { param($Path, $LiteralPath, $Name, $Value, $Type, $ErrorAction) $global:W.registro[$(if ($LiteralPath) { $LiteralPath } else { $Path })][$Name] = $Value }
-# Como no Windows, o nome aceita * ? e [ ], e leva todos os que baterem
-function global:Remove-ItemProperty { param($LiteralPath, $Name, $ErrorAction) $d = $global:W.registro[$LiteralPath]; if ($d) { foreach ($k in @($d.Keys)) { if ($k -like $Name) { $d.Remove($k) } } } }
+# Como no Windows: com -LiteralPath, o nome vale ao pe da letra. Sem ele, * ? e [ ] levam todos os que baterem.
+function global:Remove-ItemProperty { [CmdletBinding()]param($Path, $LiteralPath, $Name)
+    $d = $global:W.registro[$(if ($LiteralPath) { $LiteralPath } else { $Path })]
+    $achados = @(if ($d) { $d.Keys | Where-Object { if ($LiteralPath) { $_ -eq $Name } else { $_ -like $Name } } })
+    if (-not $achados.Count) { Write-Error "A propriedade $Name nao existe"; return }
+    foreach ($k in $achados) { $d.Remove($k) } }
 function global:reg.exe { Anotar "reg $($args[0])"; if ($args[0] -eq 'export') { [IO.File]::WriteAllText($args[2], "Windows Registry Editor Version 5.00`r`n`r`n[$($args[1] -replace '^HKLM', 'HKEY_LOCAL_MACHINE' -replace '^HKCU', 'HKEY_CURRENT_USER')]`r`n") }; $global:LASTEXITCODE = 0 }
 
 # ---------- Servicos e firewall ----------

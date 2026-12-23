@@ -656,6 +656,13 @@ test('placa por jogo: grava, apaga e recusa o que não é programa', pular, () =
 	const lido = rodar<{ placas: string[]; escolhas: unknown[] }>('placa-jogo', { acao: 'ler' }, um.w).r;
 	assert.deepEqual(lido, { placas: ['Intel', 'NVIDIA'], escolhas: [{ caminho: jogo, valor: 'GpuPreference=2;' }] });
 	assert.deepEqual(rodar('placa-jogo', { acao: 'gravar', caminho: jogo, valor: null }, um.w).w.registro[chave], {});
+	const comColchetes = 'D:\\Jogos\\Foo [v1]\\foo.exe';
+	const dois = rodar('placa-jogo', { acao: 'gravar', caminho: comColchetes, valor: 'x' }, mundo).w;
+	assert.equal(dois.registro[chave]![comColchetes], 'x');
+	assert.equal(
+		rodar('placa-jogo', { acao: 'gravar', caminho: comColchetes, valor: null }, dois).w.registro[chave]![comColchetes],
+		undefined,
+	);
 	assert.equal(
 		rodar<{ ok: boolean }>('placa-jogo', { acao: 'gravar', caminho: 'DirectXUserGlobalSettings', valor: 'x' }, um.w).r.ok,
 		false,
