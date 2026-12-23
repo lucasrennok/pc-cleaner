@@ -55,7 +55,9 @@ test('na primeira abertura, só aceita a senha mestra depois de anotada', async 
 test('todas as abas abrem e analisam sem quebrar', async () => {
 	const nomes = await w.getByRole('navigation', { name: 'Abas' }).getByRole('button').allInnerTexts();
 	assert.ok(nomes.length >= 18);
-	for (const nome of nomes.map((n) => n.trim()).filter((n) => !n.startsWith('Versão') && n !== 'Sair do app')) {
+	for (const nome of nomes
+		.map((n) => n.trim())
+		.filter((n) => !n.startsWith('Versão') && !['Sair do app', 'Limpar', 'Desempenho', 'Proteger'].includes(n))) {
 		await aba(nome);
 		const analisar = w.getByRole('button', { name: /^Analisar/ });
 		if (await analisar.count()) {
@@ -85,6 +87,9 @@ test('aparelhos: apelido, portas só quando pede e desconhecido em vermelho', as
 	await camera.waitFor();
 	assert.equal(await camera.getByText('554').count(), 0);
 	await camera.getByRole('button', { name: 'Escanear' }).click();
+	await foto('escanear');
+	await botao('Verificação completa').click();
+	await camera.getByText('34567').waitFor();
 	await camera.getByText('Câmera', { exact: true }).waitFor();
 	await camera.getByRole('button', { name: 'Apelido de 192.168.0.47' }).click();
 	await w.getByLabel('Como você chama esse aparelho').fill('Câmera da garagem');
@@ -129,7 +134,7 @@ test('nada é apagado sem confirmar', async () => {
 		.getByRole('checkbox', { name: /^Marcar tudo/ })
 		.first()
 		.check();
-	await botao('Limpar').click();
+	await w.getByRole('status').getByRole('button', { name: 'Limpar', exact: true }).click();
 	await w.locator('dialog').getByText('Tudo vai para um backup').waitFor();
 	await botao('Cancelar').click();
 	assert.equal(await w.locator('.faixa.certo').count(), 0);
@@ -386,6 +391,22 @@ test('senha esquecida: só com APAGAR digitado, e o cofre antigo volta com a sen
 
 test('mostra que há versão nova', async () => {
 	await w.getByRole('button', { name: /^Versão 9\.9\.9/ }).waitFor();
+});
+
+test('menu: cada parte recolhe, guarda a escolha e não esconde a aba aberta', async () => {
+	const menu = w.getByRole('navigation', { name: 'Abas' });
+	const item = (nome: string) => menu.getByRole('button', { name: nome, exact: true });
+	await aba('Rede');
+	await item('Proteger').click();
+	assert.deepEqual([await item('Firewall').count(), await item('Rede').count(), await item('Limpeza').count()], [0, 1, 1]);
+	await item('Limpar').click();
+	await foto('menu');
+	await w.reload();
+	await item('Proteger').waitFor();
+	assert.deepEqual([await item('Rede').count(), await item('Limpeza').count(), await item('Otimização').count()], [0, 0, 1]);
+	await item('Proteger').click();
+	await item('Limpar').click();
+	await item('Firewall').waitFor();
 });
 
 test('a tela não alcança o Node, não chama o que não deve e não navega para fora', async () => {

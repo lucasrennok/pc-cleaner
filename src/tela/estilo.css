@@ -158,10 +158,21 @@ input[type='checkbox']:disabled {
 	flex-direction: column;
 	margin-bottom: 8px;
 }
-.secao {
-	color: var(--fraco);
+.lateral .secao {
+	justify-content: space-between;
 	font-size: 13px;
-	padding: 0 10px 3px;
+	padding-block: 3px;
+}
+.secao svg {
+	transition: transform 0.15s;
+}
+.secao[aria-expanded='false'] svg {
+	transform: rotate(-90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+	.secao svg {
+		transition: none;
+	}
 }
 .demo {
 	margin-top: auto;
