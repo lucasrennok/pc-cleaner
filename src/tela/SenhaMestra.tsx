@@ -120,6 +120,7 @@ export function PortaSenha({ texto, foco = false, children }: { texto: string; f
 	const [erro, setErro] = useState('');
 	const [abrindo, setAbrindo] = useState(false);
 	const [criando, setCriando] = useState(false);
+	const [esqueceu, setEsqueceu] = useState(false);
 	if (!cofre) return null;
 	if (cofre.aberto) return <>{children}</>;
 	if (cofre.novo)
@@ -171,7 +172,175 @@ export function PortaSenha({ texto, foco = false, children }: { texto: string; f
 				<LockKeyholeOpen size={16} />
 				{abrindo ? 'Conferindo' : 'Abrir'}
 			</button>
+			<button type="button" className="ligacao" onClick={() => setEsqueceu(true)}>
+				Esqueci a senha mestra
+			</button>
+			{esqueceu && (
+				<EsqueciSenhaMestra
+					aoFechar={() => setEsqueceu(false)}
+					aoZerar={() => {
+						// Já mostra o código novo, sem a pessoa procurar o botão.
+						setCriando(true);
+						setErro('');
+					}}
+				/>
+			)}
 		</form>
+	);
+}
+
+/** Não há como recuperar a senha. O caminho é começar outro cofre, vazio, e só um administrador pode. */
+function EsqueciSenhaMestra({ aoFechar, aoZerar }: { aoFechar(): void; aoZerar(): void }) {
+	const { estado, mudarCofre } = useLoja();
+	const [confirmacao, setConfirmacao] = useState('');
+	const [apagarJa, setApagarJa] = useState(false);
+	const [erro, setErro] = useState('');
+	const admin = estado.administrador || estado.demonstracao;
+	const zerar = async () => {
+		try {
+			const e = await api.esqueciSenhaMestra(confirmacao, !apagarJa);
+			aoFechar();
+			aoZerar();
+			mudarCofre(e);
+		} catch (x) {
+			setErro((x as Error).message);
+		}
+	};
+	return (
+		<Janela titulo="Esqueceu a senha mestra?" aoFechar={aoFechar}>
+			<div className="dialogo-corpo">
+				<p>
+					Procure antes no papel onde você anotou. <strong>Ninguém consegue descobrir essa senha, nem o app.</strong> Se você tem uma cópia
+					das senhas, ela também abre só com a senha da época.
+				</p>
+				{!admin ? (
+					<>
+						<p>Para gerar uma senha nova, abra o app como administrador. Assim ninguém zera as suas senhas só por estar no seu PC.</p>
+						<div className="acoes">
+							<button type="button" className="botao" onClick={aoFechar}>
+								Vou tentar lembrar
+							</button>
+							<button
+								type="button"
+								className="botao principal"
+								onClick={() => void api.reabrirComoAdministrador().catch((x: Error) => setErro(x.message))}
+							>
+								Reabrir como administrador
+							</button>
+						</div>
+					</>
+				) : (
+					<>
+						<p className="texto-perigo">Gerar uma senha nova começa um gerenciador vazio. Todas as contas salvas antes saem dele.</p>
+						<label className="opcao-curta">
+							<input type="checkbox" checked={apagarJa} onChange={(x) => setApagarJa(x.target.checked)} />
+							Apagar as antigas de vez, agora
+						</label>
+						<p>
+							{apagarJa
+								? 'Não haverá volta, nem se você lembrar a senha amanhã.'
+								: 'As antigas ficam guardadas por 30 dias, ainda trancadas com a senha esquecida. Se você lembrar dela, dá para trazer tudo de volta.'}
+						</p>
+						<label className="entrada">
+							<span>Deseja mesmo continuar? Digite APAGAR</span>
+							<input
+								value={confirmacao}
+								autoFocus
+								spellCheck={false}
+								onChange={(x) => setConfirmacao(x.target.value)}
+								// Fica dentro do formulário de entrar, e Enter tentaria abrir o cofre.
+								onKeyDown={(x) => x.key === 'Enter' && x.preventDefault()}
+							/>
+						</label>
+						<div className="acoes">
+							<button type="button" className="botao" onClick={aoFechar}>
+								Vou tentar lembrar
+							</button>
+							<button
+								type="button"
+								className="botao perigo"
+								disabled={confirmacao.trim().toUpperCase() !== 'APAGAR'}
+								onClick={() => void zerar()}
+							>
+								Gerar senha nova
+							</button>
+						</div>
+					</>
+				)}
+				{erro && (
+					<p className="texto-perigo" role="alert">
+						{erro}
+					</p>
+				)}
+			</div>
+		</Janela>
+	);
+}
+
+/** Os cofres que ficaram trancados com uma senha esquecida, à espera de ela ser lembrada. */
+export function CofresAntigos({ aoRecuperar }: { aoRecuperar(): void }) {
+	const { cofre, mudarCofre, avisar } = useLoja();
+	const [abrindo, setAbrindo] = useState('');
+	const [senha, setSenha] = useState('');
+	const [erro, setErro] = useState('');
+	if (!cofre?.antigos.length) return null;
+	const dia = (ms: number) => new Date(ms).toLocaleDateString('pt-BR');
+	const recuperar = async (e: FormEvent) => {
+		e.preventDefault();
+		try {
+			const novas = await api.recuperarCofreAntigo(abrindo, senha);
+			mudarCofre(await api.estadoCofre());
+			avisar({
+				tipo: 'certo',
+				titulo: `${novas} contas recuperadas do cofre antigo`,
+				linhas: ['As que já estavam aqui não foram repetidas.'],
+			});
+			setAbrindo('');
+			setErro('');
+			aoRecuperar();
+		} catch (x) {
+			setErro((x as Error).message);
+		}
+		setSenha('');
+	};
+	return (
+		<>
+			{cofre.antigos.map((a) => (
+				<div key={a.id} className="nota">
+					<LockKeyhole size={18} />
+					<p>
+						Cofre antigo, trancado desde {dia(a.guardadoEm)}. Será apagado em {dia(a.venceEm)}. Lembrou da senha dele?
+					</p>
+					<button className="botao" onClick={() => setAbrindo(a.id)}>
+						Recuperar contas
+					</button>
+					<button className="botao" onClick={() => void api.apagarCofreAntigo(a.id).then(mudarCofre, (x: Error) => setErro(x.message))}>
+						Apagar agora
+					</button>
+				</div>
+			))}
+			{abrindo && (
+				<Janela titulo="Recuperar o cofre antigo" aoFechar={() => (setAbrindo(''), setErro(''))}>
+					<form className="dialogo-corpo" onSubmit={(e) => void recuperar(e)}>
+						<p>Digite a senha mestra antiga. As contas entram junto com as de agora, sem repetir.</p>
+						<CampoSenha rotulo="Senha mestra antiga" valor={senha} aoMudar={setSenha} foco />
+						{erro && (
+							<p className="texto-perigo" role="alert">
+								{erro}
+							</p>
+						)}
+						<div className="acoes">
+							<button type="button" className="botao" onClick={() => (setAbrindo(''), setErro(''))}>
+								Cancelar
+							</button>
+							<button className="botao principal" disabled={!senha}>
+								Recuperar
+							</button>
+						</div>
+					</form>
+				</Janela>
+			)}
+		</>
 	);
 }
 

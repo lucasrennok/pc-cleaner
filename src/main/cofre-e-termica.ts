@@ -111,6 +111,33 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 			return cofre.estado();
 		},
 		trocarSenhaMestra: (nova: string, repetida: string) => cofre.trocar(String(nova), String(repetida)),
+		esqueciSenhaMestra: async (confirmacao: string, guardar: boolean) => {
+			// O botão some sem administrador, mas quem decide é aqui.
+			if (!ctx.hardware.administrador) throw new Esperado('Começar de novo precisa do app aberto como administrador');
+			if (String(confirmacao).trim().toUpperCase() !== 'APAGAR') throw new Esperado('Digite APAGAR para confirmar');
+			const e = cofre.esquecer(guardar !== false);
+			ctx.anotar({
+				tipo: 'app',
+				gravidade: 'atencao',
+				aba: 'senhas',
+				titulo: 'O gerenciador de senhas foi zerado',
+				detalhe:
+					guardar !== false
+						? 'O cofre antigo continua trancado por 30 dias, na aba Senhas, para o caso de você lembrar a senha.'
+						: 'O cofre antigo foi apagado de vez.',
+			});
+			return e;
+		},
+		recuperarCofreAntigo: async (id: string, senha: string) => {
+			const r = await cofre.juntarCopia(cofre.arquivoAntigo(String(id)), String(senha));
+			// As contas já estão no cofre de agora, então o antigo não serve para mais nada.
+			if (r) cofre.apagarAntigo(String(id));
+			return r?.importadas ?? 0;
+		},
+		apagarCofreAntigo: async (id: string) => {
+			cofre.exigir();
+			return cofre.apagarAntigo(String(id));
+		},
 		senhas: async () => cofre.listar(),
 		verSenha: async (id: string) => cofre.ver(String(id)),
 		copiarSenha: async (id: string) => copiar(cofre.ver(String(id))),

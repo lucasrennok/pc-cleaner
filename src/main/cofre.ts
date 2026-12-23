@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { EstadoCofre, OpcoesSenha, Senha, SenhaNova } from '../compartilhado/tipos.ts';
+import type { CofreAntigo, EstadoCofre, OpcoesSenha, Senha, SenhaNova } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
 import { gravarInteiro } from './guardar.ts';
 import { chaveDaConta, chaveSemSenha, type ContaImportada } from './importar-senhas.ts';
@@ -98,6 +98,9 @@ export function ehFraca(senha: string): boolean {
 	return senha.length < 10 || diferentes < 6 || (tipos < 3 && senha.length < 16) || /^(.)\1+$|1234|qwert|senha|password|abcd/i.test(senha);
 }
 
+const DIA = 86_400_000;
+/** Quanto tempo o cofre esquecido espera a pessoa lembrar a senha. */
+export const GUARDAR_ANTIGO = 30 * DIA;
 const texto = (v: unknown, limite: number) => (typeof v === 'string' ? v : '').slice(0, limite);
 const ehCaixa = (c: unknown): c is Caixa =>
 	typeof c === 'object' && c !== null && ['iv', 'marca', 'dados'].every((k) => typeof (c as Record<string, unknown>)[k] === 'string');
@@ -236,11 +239,38 @@ export function criarCofre(
 		return conferirArquivo(bruto);
 	}
 
+	// ---------- Cofres de senhas mestras esquecidas ----------
+	// Continuam cifrados com a senha antiga, que o app não sabe. Só servem para quem lembrar dela.
+
+	const pastaAntigos = () => path.join(pastas.dados, 'cofres-antigos');
+	const NOME_ANTIGO = /^(\d{1,15})\.cofre$/;
+	/** Apaga os vencidos e devolve os outros. */
+	function antigos(): CofreAntigo[] {
+		if (!fs.existsSync(pastaAntigos())) return [];
+		return fs
+			.readdirSync(pastaAntigos())
+			.flatMap((n) => {
+				const quando = Number(NOME_ANTIGO.exec(n)?.[1]);
+				if (!quando) return [];
+				if (agora() - quando > GUARDAR_ANTIGO) {
+					fs.rmSync(path.join(pastaAntigos(), n), { force: true });
+					return [];
+				}
+				return [{ id: String(quando), guardadoEm: quando, venceEm: quando + GUARDAR_ANTIGO }];
+			})
+			.sort((a, b) => b.guardadoEm - a.guardadoEm);
+	}
+	function arquivoAntigo(id: string) {
+		if (!antigos().some((a) => a.id === id)) throw new Esperado('Esse cofre não está mais guardado');
+		return path.join(pastaAntigos(), `${id}.cofre`);
+	}
+
 	const estado = (): EstadoCofre => ({
 		novo: !existe(),
 		aberto: estaAberto(),
 		gerada: existe() && ler().gerada,
 		espera: Math.max(0, Math.ceil((esperarAte - agora()) / 1000)),
+		antigos: antigos(),
 	});
 	const achar = (id: string) => {
 		const i = exigir().itens.find((x) => x.id === id);
@@ -286,6 +316,23 @@ export function criarCofre(
 			fs.rmSync(`${arquivo()}.anterior`, { force: true });
 			return estado();
 		},
+		/** Sem a senha mestra não há como abrir o cofre. Tira ele do caminho para a pessoa começar outro, vazio. */
+		esquecer(guardar: boolean) {
+			if (!existe()) throw new Esperado('Ainda não há senha mestra neste PC');
+			trancar();
+			if (guardar) {
+				fs.mkdirSync(pastaAntigos(), { recursive: true });
+				fs.renameSync(arquivo(), path.join(pastaAntigos(), `${agora()}.cofre`));
+			} else fs.rmSync(arquivo());
+			fs.rmSync(`${arquivo()}.anterior`, { force: true });
+			codigo = null;
+			return estado();
+		},
+		apagarAntigo(id: string) {
+			fs.rmSync(arquivoAntigo(id));
+			return estado();
+		},
+		arquivoAntigo,
 		listar(renovar = true): Senha[] {
 			const { itens } = exigir(renovar);
 			return itens

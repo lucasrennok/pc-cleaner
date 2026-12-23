@@ -6,7 +6,7 @@ import { api } from '../api.ts';
 import { Busca, Cabecalho, Dialogo, Etiqueta, Janela, useOrdem } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
 import { Vazamentos } from './Vazamentos.tsx';
-import { CampoSenha, PortaSenha, TrocarSenhaMestra } from '../SenhaMestra.tsx';
+import { CampoSenha, CofresAntigos, PortaSenha, TrocarSenhaMestra } from '../SenhaMestra.tsx';
 
 const VAZIA: SenhaNova = { nome: '', usuario: '', site: '', notas: '', senha: '' };
 
@@ -233,6 +233,7 @@ function Lista() {
 
 	return (
 		<>
+			<CofresAntigos aoRecuperar={ler} />
 			{cofre?.gerada && (
 				<div className="nota">
 					<p>A sua senha mestra ainda é o código que o app sorteou. Ela é muito forte, mas você pode trocar por uma que consiga lembrar.</p>
