@@ -46,6 +46,71 @@
 	}
 }
 
+/* Preto e branco de verdade, com linhas que aparecem, para quem enxerga pouco */
+:root[data-tema='contraste'] {
+	--fundo: #000000;
+	--lateral: #000000;
+	--painel: #0d0d0d;
+	--linha: #8a8a8a;
+	--texto: #ffffff;
+	--fraco: #d6d6d6;
+	--atencao: #ffd24d;
+	--perigo: #ff9d95;
+	--usado: #8a8a8a;
+}
+/* Vale depois dos temas: cada cor tem um tom para o claro e outro para o escuro */
+:root[data-destaque='azul'],
+label[data-destaque='azul'] {
+	--destaque: light-dark(#1b5fad, #82b9f2);
+	--sobre-destaque: light-dark(#ffffff, #071c31);
+	--destaque-suave: light-dark(#d8e6f6, #1e3a55);
+}
+:root[data-destaque='roxo'],
+label[data-destaque='roxo'] {
+	--destaque: light-dark(#6a45b0, #bda4f0);
+	--sobre-destaque: light-dark(#ffffff, #1c0f36);
+	--destaque-suave: light-dark(#e6def5, #362c53);
+}
+:root[data-destaque='rosa'],
+label[data-destaque='rosa'] {
+	--destaque: light-dark(#a8326f, #f0a0c6);
+	--sobre-destaque: light-dark(#ffffff, #350c20);
+	--destaque-suave: light-dark(#f5dce8, #4c2a3b);
+}
+:root[data-destaque='laranja'],
+label[data-destaque='laranja'] {
+	--destaque: light-dark(#97480c, #f2ab72);
+	--sobre-destaque: light-dark(#ffffff, #331702);
+	--destaque-suave: light-dark(#f6e2d3, #4b3222);
+}
+label[data-destaque='verde'] {
+	--destaque: light-dark(#0c7464, #63c5b4);
+}
+.cores {
+	display: flex;
+	gap: 10px;
+}
+.cores label {
+	display: grid;
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	background: var(--destaque);
+}
+.cores input[type='radio'] {
+	appearance: none;
+	width: 28px;
+	height: 28px;
+	margin: 0;
+	border-radius: 50%;
+	cursor: pointer;
+}
+.cores input:checked {
+	box-shadow:
+		0 0 0 3px var(--fundo),
+		0 0 0 5px var(--texto);
+}
+
 * {
 	box-sizing: border-box;
 }
@@ -1447,6 +1512,14 @@ tr.ausente td {
 }
 
 /* Tela pequena ou com o Windows muito ampliado: nada pode sair pela lateral */
+@media (max-width: 1120px) {
+	main table {
+		/* Sem isto, um texto só para leitor de tela lá do fim da tabela alarga a página. */
+		position: relative;
+		display: block;
+		overflow-x: auto;
+	}
+}
 @media (max-width: 880px) {
 	main,
 	.topo {
@@ -1477,11 +1550,195 @@ tr.ausente td {
 	.fichas {
 		grid-template-columns: minmax(0, 1fr);
 	}
-	main table {
-		display: block;
-		overflow-x: auto;
-	}
 	.legenda {
 		flex-wrap: wrap;
 	}
+}
+
+/* O que faço agora? */
+.proximas {
+	margin-bottom: 26px;
+}
+.proximas ol {
+	list-style: none;
+	margin: 10px 0 8px;
+	padding: 0;
+	background: var(--painel);
+	border: 1px solid var(--linha);
+	border-radius: 8px;
+}
+.proximas ol:empty {
+	display: none;
+}
+.proximas li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 18px;
+	padding: 14px 16px;
+}
+.proximas li + li {
+	border-top: 1px solid var(--linha);
+}
+.proximas li p {
+	color: var(--fraco);
+	font-size: 14px;
+}
+.proximas .urgente strong {
+	color: var(--perigo);
+}
+
+.lateral .buscar {
+	border: 1px solid var(--linha);
+	margin-bottom: 12px;
+	padding-block: 7px;
+}
+kbd {
+	margin-left: auto;
+	font: inherit;
+	font-size: 12px;
+	color: var(--fraco);
+}
+.lateral .modo {
+	margin-top: 6px;
+}
+.busca-geral {
+	width: min(620px, 92vw);
+	margin-top: 12vh;
+	padding: 14px;
+}
+.busca-geral ul {
+	list-style: none;
+	margin: 10px 0 0;
+	padding: 0;
+	max-height: 56vh;
+	overflow-y: auto;
+}
+.busca-geral li {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	cursor: pointer;
+}
+.busca-geral li[aria-selected='true'] {
+	background: var(--destaque-suave);
+}
+.busca-geral li .fraco {
+	display: block;
+	font-size: 14px;
+}
+.busca-geral .busca {
+	width: 100%;
+}
+.busca-geral .busca input {
+	border: 0;
+	background: none;
+	padding: 10px 0;
+}
+.introducao {
+	max-width: 72ch;
+	margin-bottom: 14px;
+}
+.linha-texto .texto-perigo {
+	color: var(--perigo);
+}
+.linha-texto .texto-atencao {
+	color: var(--atencao);
+}
+
+main .titulo {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+}
+.o-que-e {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 3px 0;
+	border: 0;
+	background: none;
+	font-size: 14px;
+	font-weight: 500;
+	color: var(--fraco);
+}
+.o-que-e:hover,
+.o-que-e[aria-expanded='true'] {
+	color: var(--destaque);
+}
+.explicacao {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 5px 16px;
+	max-width: 72ch;
+	margin: 12px 0 0;
+	padding: 12px 14px;
+	border-radius: 6px;
+	background: var(--painel);
+}
+.explicacao dt {
+	color: var(--fraco);
+}
+.explicacao dd {
+	margin: 0;
+}
+.multilinha .botao {
+	display: flex;
+	margin-top: 8px;
+}
+.opcoes {
+	border: 0;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: 10px;
+}
+.opcoes legend {
+	font-weight: 600;
+	padding: 0 0 8px;
+}
+.pode summary {
+	color: var(--fraco);
+	font-size: 14px;
+	cursor: pointer;
+}
+.copiavel {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+.copiavel code {
+	overflow-wrap: anywhere;
+}
+.codigos {
+	list-style: none;
+	margin: 0 0 14px;
+	padding: 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+	gap: 2px 20px;
+}
+.codigos li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 32px;
+}
+.codigos label {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+.codigos code {
+	font-size: 15px;
+	overflow-wrap: anywhere;
+}
+.codigos .riscado code {
+	text-decoration: line-through;
+	color: var(--fraco);
 }
