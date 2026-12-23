@@ -16,6 +16,51 @@ export function gravarInteiro(arquivo: string, texto: string) {
 	fs.renameSync(novo, arquivo);
 }
 
+/** Lê um arquivo escolhido pela pessoa. Mede e lê o mesmo arquivo aberto, para ele não ser trocado entre as duas coisas. */
+export function lerAte(arquivo: string, maximo: number): string {
+	const d = fs.openSync(arquivo, 'r');
+	try {
+		if (fs.fstatSync(d).size > maximo) throw new Error('O arquivo é grande demais');
+		return fs.readFileSync(d, 'utf8');
+	} finally {
+		fs.closeSync(d);
+	}
+}
+
+/** Cadeado ligado à conta do Windows, para o que é pessoal mas precisa ser lido com as senhas trancadas. */
+interface Cadeado {
+	fechar(texto: string): string;
+	abrir(texto: string): string;
+}
+let cadeado: Cadeado | null = null;
+export const usarCadeado = (c: Cadeado | null) => (cadeado = c);
+
+/** O mesmo que `guardado`, mas cifrado no disco. Um arquivo antigo, sem cifra, é cifrado na primeira leitura. */
+export function guardadoCifrado<T>(nome: string, validar: (bruto: unknown) => T) {
+	const cru = guardado(nome, (b) => b);
+	const gravar = (valor: T) => cru.gravar(cadeado ? { cifrado: cadeado.fechar(JSON.stringify(valor)) } : valor);
+	return {
+		ler(): T {
+			const b = cru.ler();
+			const { cifrado } = objeto(b);
+			if (typeof cifrado === 'string') {
+				try {
+					if (!cadeado) throw new Error('A conta do Windows não abriu o cadeado');
+					return validar(JSON.parse(cadeado.abrir(cifrado)));
+				} catch (erro) {
+					registrarErro(`abrir ${nome}`, erro);
+					return validar(null);
+				}
+			}
+			const valor = validar(b);
+			if (b !== null && cadeado) gravar(valor);
+			return valor;
+		},
+		gravar,
+		apagar: cru.apagar,
+	};
+}
+
 /** Um arquivo JSON pequeno na pasta de dados do app. */
 export function guardado<T>(nome: string, validar: (bruto: unknown) => T) {
 	const arquivo = () => path.join(pastas.dados, nome);

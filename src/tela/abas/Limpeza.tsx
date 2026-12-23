@@ -11,6 +11,7 @@ import {
 	dataCurta,
 	Dialogo,
 	Etiqueta,
+	Grupo,
 	ListaConfirmacao,
 	Marcador,
 	PedirAdmin,
@@ -66,19 +67,24 @@ export function Limpeza() {
 					const ids = doGrupo.filter((i) => !i.bloqueio).map((i) => i.id);
 					const n = ids.filter(sel.tem).length;
 					return (
-						<section key={grupo} className="grupo">
-							<header>
-								<Marcador
-									rotulo={`Marcar tudo em ${nome}`}
-									marcado={n > 0 && n === ids.length}
-									parcial={n > 0 && n < ids.length}
-									bloqueado={!ids.length}
-									aoMudar={() => sel.definir(ids, n < ids.length)}
-								/>
-								<h2>{nome}</h2>
-								<p>{texto}</p>
-								<span className="numero">{tamanho(doGrupo.reduce((s, i) => s + i.bytes, 0))}</span>
-							</header>
+						<Grupo
+							key={grupo}
+							nome={nome}
+							cabecalho={
+								<>
+									<Marcador
+										rotulo={`Marcar tudo em ${nome}`}
+										marcado={n > 0 && n === ids.length}
+										parcial={n > 0 && n < ids.length}
+										bloqueado={!ids.length}
+										aoMudar={() => sel.definir(ids, n < ids.length)}
+									/>
+									<h2>{nome}</h2>
+									<p>{texto}</p>
+									<span className="numero">{tamanho(doGrupo.reduce((s, i) => s + i.bytes, 0))}</span>
+								</>
+							}
+						>
 							{doGrupo.map((i) => (
 								<div key={i.id} className={`linha ${i.bloqueio ? 'bloqueada' : ''}`}>
 									<Marcador rotulo={i.nome} marcado={sel.tem(i.id)} bloqueado={!!i.bloqueio} aoMudar={() => sel.alternar(i.id)} />
@@ -101,7 +107,7 @@ export function Limpeza() {
 									<Abrir id={i.id} />
 								</div>
 							))}
-						</section>
+						</Grupo>
 					);
 				})}
 			</Conteudo>

@@ -1,7 +1,23 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, Notification, session, shell, Tray } from 'electron';
+import {
+	app,
+	BrowserWindow,
+	dialog,
+	ipcMain,
+	Menu,
+	nativeImage,
+	nativeTheme,
+	Notification,
+	safeStorage,
+	session,
+	shell,
+	Tray,
+} from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_PADRAO, type Api, type Config, type Destino } from '../compartilhado/tipos.ts';
+import { criarAbridor } from './abrir-site.ts';
+import { criarAparelhos } from './aparelhos.ts';
+import { criarArquivosVigiados } from './arquivos-vigiados.ts';
 import { carregar } from './carga.ts';
 import { arquivoLog, pastaBackups, pastaRelatorios, pastas } from './caminhos.ts';
 import { criarProtegidos } from './cofre-e-termica.ts';
@@ -14,7 +30,7 @@ import { quemDisputa } from './disputa.ts';
 import { ehConfiavel } from './bloqueados.ts';
 import { limparErros, lerLogBruto, listarErros } from './erros.ts';
 import { anotarEvento } from './eventos.ts';
-import { guardado, textos } from './guardar.ts';
+import { guardado, textos, usarCadeado } from './guardar.ts';
 import { abrirJanelaDeEstresse } from './janela-estresse.ts';
 import { registrarErro, registrarInfo, textoDoErro } from './log.ts';
 import { criarDesempenho } from './operacoes-desempenho.ts';
@@ -157,16 +173,50 @@ async function iniciar() {
 	session.defaultSession.setSpellCheckerEnabled(false);
 	session.defaultSession.setPermissionCheckHandler((_w, p) => p === 'clipboard-sanitized-write');
 	aplicarTema(lerConfig());
+	// Cifra com a conta do Windows (DPAPI): outra pessoa, ou o arquivo levado para outro PC, não lê.
+	if (safeStorage.isEncryptionAvailable() && !demonstracao)
+		usarCadeado({
+			fechar: (t) => safeStorage.encryptString(t).toString('base64'),
+			abrir: (t) => safeStorage.decryptString(Buffer.from(t, 'base64')),
+		});
 	const administrador = await ehAdministrador();
 	const { exclusivo } = criarTravas();
 	const { op, caminhoDoItem, cuidarDosVencidos, analises } = criarOperacoes({ administrador, avisar, exclusivo });
-	const protecao = criarProtecao({ administrador, avisar, exclusivo, analises, abrirSite: (url) => shell.openExternal(url) });
+	const abrirSite = criarAbridor({
+		administrador,
+		abrir: (url) => shell.openExternal(url),
+		// Entre aspas, porque sem elas o Explorador trata = e , como opções dele e abre uma pasta no lugar da página.
+		peloExplorador: async (url) => void (await rodar(path.join(pastas.windows, 'explorer.exe'), [`"${url}"`], true)),
+		noEdge: () => lerConfig().navegador === 'edge',
+		anotar: registrarInfo,
+	});
+	const protecao = criarProtecao({ administrador, avisar, exclusivo, analises, abrirSite });
 
-	const notificar = (title: string, body: string, destino?: Destino) => {
+	const notificar = (title: string, body: string, destino?: Destino | 'versao') => {
 		const n = new Notification({ title, body, icon: icone() });
-		n.on('click', () => abrirEm(destino));
+		n.on('click', () => (destino === 'versao' ? void abrirVersaoNova() : abrirEm(destino)));
 		n.show();
 	};
+	const escolherArquivo = async (title: string, extensions?: string[]) => {
+		const opcoes = { title, properties: ['openFile' as const], filters: extensions ? [{ name: 'Programas', extensions }] : [] };
+		const { filePaths } = janela ? await dialog.showOpenDialog(janela, opcoes) : await dialog.showOpenDialog(opcoes);
+		return filePaths[0] ?? null;
+	};
+	const vigiados = criarArquivosVigiados({
+		ler: (assinar) => script('vigiados', { assinar }),
+		antivirus: protecao.antivirus,
+		abrirSite,
+		escolherArquivo: () => escolherArquivo('Escolher um arquivo para vigiar'),
+		anotar: (e) => vigia.contar(e),
+		avisar,
+	});
+	const aparelhos = criarAparelhos({
+		roteador: protecao.enderecoDoRoteador,
+		procurar: (entrada) => script('aparelhos', entrada),
+		abrirSite,
+		anotar: (e) => vigia.contar(e),
+		avisar,
+	});
 	const protegidos = criarProtegidos({
 		config: lerConfig,
 		janela: () => janela,
@@ -192,7 +242,8 @@ async function iniciar() {
 		config: lerConfig,
 		avisar,
 		exclusivo,
-		abrirSite: (url) => shell.openExternal(url),
+		abrirSite,
+		escolherPrograma: () => escolherArquivo('Escolher o jogo', ['exe']),
 		notificar,
 		anotar: anotarEvento,
 		analises,
@@ -216,6 +267,8 @@ async function iniciar() {
 		analisarPrivacidade: protecao.analisarPrivacidade,
 		procurarVazamentos: protegidos.procurarVazamentos,
 		avisoPlaca: desempenho.avisoPlaca,
+		vigiarArquivos: vigiados.vigiar,
+		vigiarAparelhos: aparelhos.vigiar,
 		anotar: anotarEvento,
 		notificar,
 	});
@@ -249,9 +302,10 @@ async function iniciar() {
 				tipo: 'app',
 				gravidade: 'info',
 				titulo: `PC Cleaner ${v.versao} disponível`,
-				detalhe: 'Clique no aviso do menu para baixar.',
+				detalhe: `Clique para abrir a página: ${paginaDaVersao(v).slice(8)}`,
+				alvo: 'versao-nova',
 			});
-			if (lerConfig().notificar) notificar(`PC Cleaner ${v.versao} disponível`, 'Abra o app para ver o que mudou e baixar.');
+			if (lerConfig().notificar) notificar(`PC Cleaner ${v.versao} disponível`, 'Clique para ver o que mudou e baixar.', 'versao');
 		},
 	});
 	async function procurarVersao(ja = false) {
@@ -265,7 +319,7 @@ async function iniciar() {
 	}
 	async function abrirVersaoNova() {
 		const v = versao.atual();
-		if (v) await shell.openExternal(paginaDaVersao(v));
+		if (v) await abrirSite(paginaDaVersao(v));
 	}
 
 	/** Ícone ao lado do relógio. Existe por padrão, e some se a pessoa desligar tudo o que fica em segundo plano. */
@@ -324,7 +378,7 @@ async function iniciar() {
 	}
 
 	const api: Api = {
-		...(demonstracao ? criarDemonstracao(avisar) : { ...op, ...protecao.op, ...desempenho.op }),
+		...(demonstracao ? criarDemonstracao(avisar) : { ...op, ...protecao.op, ...desempenho.op, ...vigiados.op, ...aparelhos.op }),
 		...protegidos.op,
 		destino: async () => {
 			const d = destinoPendente;
@@ -359,6 +413,11 @@ async function iniciar() {
 			if (qual === 'logs') {
 				if (!fs.existsSync(arquivoLog())) registrarInfo('arquivo de log criado');
 				shell.showItemInFolder(arquivoLog());
+				return;
+			}
+			if (qual === 'licencas') {
+				const onde = app.isPackaged ? process.resourcesPath : import.meta.dirname;
+				shell.showItemInFolder(path.join(onde, 'LICENCAS-DE-TERCEIROS.txt'));
 				return;
 			}
 			const pasta = qual === 'backups' ? pastaBackups() : pastaRelatorios();

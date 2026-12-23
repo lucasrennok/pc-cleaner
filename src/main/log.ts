@@ -9,8 +9,15 @@ export class Esperado extends Error {}
 
 function acrescentar(arquivo: string, linha: string) {
 	try {
-		if (fs.existsSync(arquivo) && fs.statSync(arquivo).size > LIMITE) fs.renameSync(arquivo, `${arquivo}.antigo`);
-		fs.appendFileSync(arquivo, linha);
+		const d = fs.openSync(arquivo, 'a');
+		let cheio = false;
+		try {
+			fs.writeSync(d, linha);
+			cheio = fs.fstatSync(d).size > LIMITE;
+		} finally {
+			fs.closeSync(d);
+		}
+		if (cheio) fs.renameSync(arquivo, `${arquivo}.antigo`);
 	} catch {
 		// Sem onde registrar: não derruba o app por causa do log.
 	}

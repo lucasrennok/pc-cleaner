@@ -153,6 +153,8 @@ export interface Excecao {
 	codigo: string;
 	motivos: string[];
 	quando: number;
+	/** Por que a pessoa confia. */
+	nota: string;
 }
 
 /** Programa que usou a câmera ou o microfone. */
@@ -168,15 +170,37 @@ export interface Espiao {
 	id: string;
 	tipo: 'controle' | 'vigilancia' | 'mineracao' | 'teclado' | 'senha';
 	nivel: 'atencao' | 'perigo';
+	/** 'conhecido' tem uso legítimo; 'suspeita' vale pesquisar; 'forte' é típico de invasor. */
+	certeza: 'conhecido' | 'suspeita' | 'forte';
+	/** Dono da assinatura digital, se ela vale. */
+	assinante: string;
 	nome: string;
 	caminho: string;
 	aberto: boolean;
 	texto: string;
 }
 
+/** Item que a pessoa disse conhecer, com a anotação dela. */
+export interface EspiaoAceito extends Pick<Espiao, 'id' | 'nome' | 'caminho' | 'assinante' | 'certeza'> {
+	codigo: string;
+	nota: string;
+	quando: number;
+}
+
+/** Resultado do teste em que a pessoa digita uma palavra sorteada e o app procura quem gravou. */
+export interface ResultadoIsca {
+	achados: string[];
+	lidos: number;
+	/** Falso quando o tempo acabou antes de olhar tudo. */
+	terminou: boolean;
+}
+
 export interface AnalisePrivacidade {
+	/** Olhou também dentro dos programas abertos. */
+	completo: boolean;
 	usos: UsoDeSensor[];
 	itens: Espiao[];
+	aceitos: EspiaoAceito[];
 }
 
 /** Um endereço que o app barrou, agora ou nos últimos 30 dias. */
@@ -250,10 +274,43 @@ export interface RegraFirewall {
 
 export type AcaoRegra = 'ligar' | 'desligar' | 'apagar' | 'privada' | 'todas';
 
+/** Programa sem internet por causa de uma regra do app. */
+export interface ProgramaCortado {
+	id: string;
+	programa: string;
+	caminho: string;
+}
+
 export interface OrigemBloqueada {
 	ip: string;
 	tentativas: number;
+	/** Quantas portas diferentes tentou de verdade. Respostas atrasadas e avisos da rede não contam. */
 	portas: number;
+	primeira: number | null;
+	ultima: number | null;
+	/** Veio da rede de casa, e não da internet. */
+	local: boolean;
+	/** O endereço certo, quando ele chegou escrito ao contrário. */
+	invertido: string | null;
+	parece: string;
+	nivel: 'normal' | 'atencao' | 'perigo';
+	tipos: { texto: string; vezes: number }[];
+	alvos: { protocolo: string; porta: number | null; vezes: number }[];
+}
+
+/** O que dá para descobrir de quem foi barrado. Texto vazio quando não deu. */
+export interface IdentidadeOrigem {
+	ip: string;
+	papel: 'roteador' | 'este' | 'aparelho' | 'internet';
+	nomes: string[];
+	mac: string;
+	macInventado: boolean;
+	fabricante: string;
+	modelo: string;
+	responde: boolean;
+	/** Empresa dona do endereço, para os da internet. */
+	dono: string;
+	pais: string;
 }
 
 export interface AnaliseFirewall {
@@ -265,6 +322,77 @@ export interface AnaliseFirewall {
 	doWindows: number;
 	/** Quem o firewall barrou, segundo o log dele. Null quando o log não pode ser lido. */
 	bloqueios: OrigemBloqueada[] | null;
+}
+
+/** Um aparelho da rede de casa. Texto vazio quando não deu para descobrir. */
+export interface Aparelho {
+	id: string;
+	ip: string;
+	mac: string;
+	macInventado: boolean;
+	fabricante: string;
+	nome: string;
+	modelo: string;
+	papel: 'roteador' | 'este' | 'aparelho';
+	/** Nome que a pessoa deu. */
+	apelido: string;
+	/** Palpite. */
+	tipo: string;
+	situacao: 'novo' | 'conhecido' | 'desconhecido';
+	/** Está na rede agora. */
+	agora: boolean;
+	primeira: number;
+	ultima: number;
+	/** Null enquanto a pessoa não pediu para olhar. */
+	portas: { porta: number; nome: string }[] | null;
+	/** As portas vieram da verificação completa, e não só das mais comuns. */
+	portasCompletas: boolean;
+}
+
+export interface AnaliseAparelhos {
+	roteador: string;
+	itens: Aparelho[];
+}
+
+/** Um arquivo que o app compara com a última vez. */
+export interface ArquivoVigiado {
+	id: string;
+	nome: string;
+	caminho: string;
+	/** Do sistema, com assinatura digital, ou daqueles que quase nunca mudam. */
+	grupo: 'sistema' | 'fixo';
+	oQue: string;
+	estado: 'igual' | 'atualizado' | 'mudou' | 'novo' | 'sumiu' | 'assinatura';
+	nivel: 'ok' | 'info' | 'atencao' | 'perigo';
+	/** Quem assina. Vazio sem assinatura válida. */
+	assinante: string;
+	texto: string;
+	/** Desde quando o conteúdo é este. */
+	desde: number;
+	/** A pessoa pediu para vigiar. */
+	extra: boolean;
+}
+
+export interface AnaliseIntegridade {
+	/** Não havia com o que comparar: os arquivos foram anotados agora. */
+	primeira: boolean;
+	criada: number;
+	anterior: number | null;
+	completo: boolean;
+	secureBoot: boolean | null;
+	/** O Windows está aceitando drivers sem assinatura. */
+	modoDeTeste: boolean;
+	semAcesso: number;
+	itens: ArquivoVigiado[];
+	/** Como verificar com o Windows fechado, no antivírus deste PC. */
+	antesDoWindows: {
+		nome: string;
+		/** O próprio antivírus agenda para a próxima vez que o PC ligar. */
+		agenda: boolean;
+		passos: string[];
+		ajuda: 'defender' | 'kaspersky' | 'bitdefender' | 'eset' | null;
+		botao: string;
+	};
 }
 
 export interface Ping {
@@ -306,6 +434,7 @@ export interface AnaliseRede {
 	adaptador: string;
 	dns: string[];
 	programas: ProgramaNaRede[];
+	cortados: ProgramaCortado[];
 	trafego: { recebido: number; enviado: number; pacotes: number } | null;
 	ataque: Ataque | null;
 	/** Nenhuma conexão de fora entra, mesmo as liberadas por regras. */
@@ -366,6 +495,7 @@ export type AbaDestino =
 	| 'senhas'
 	| 'seguranca'
 	| 'ameacas'
+	| 'integridade'
 	| 'firewall'
 	| 'rede'
 	| 'atualizacoes'
@@ -388,7 +518,8 @@ export interface Evento {
 		| 'defesa'
 		| 'espiao'
 		| 'vazamento'
-		| 'backup';
+		| 'backup'
+		| 'integridade';
 	gravidade: 'info' | 'atencao' | 'perigo';
 	titulo: string;
 	detalhe: string;
@@ -409,7 +540,8 @@ export interface EstadoVigia {
 	ultima: Partial<Record<TarefaVigia, number>>;
 }
 
-export type TarefaVigia = 'programas' | 'defesas' | 'espioes' | 'arquivos' | 'rede' | 'trafego' | 'atualizacoes' | 'vazamentos';
+export type TarefaVigia =
+	'programas' | 'defesas' | 'espioes' | 'integridade' | 'arquivos' | 'rede' | 'aparelhos' | 'trafego' | 'atualizacoes' | 'vazamentos';
 export type Ritmo = 'economico' | 'normal' | 'continuo';
 
 // ---------- Senhas ----------
@@ -422,6 +554,14 @@ export interface EstadoCofre {
 	gerada: boolean;
 	/** Segundos até poder tentar de novo, depois de muitos erros. */
 	espera: number;
+	/** Cofres de senhas mestras esquecidas, ainda trancados. */
+	antigos: CofreAntigo[];
+}
+
+export interface CofreAntigo {
+	id: string;
+	guardadoEm: number;
+	venceEm: number;
 }
 
 export interface Senha {
@@ -447,6 +587,13 @@ export interface ResultadoImportacao {
 	comOutraSenha: number;
 	invalidas: number;
 }
+
+export type ResultadoCopia =
+	/** Não havia senhas aqui, e a cópia virou o arquivo deste PC. */
+	| { situacao: 'adotada'; estado: EstadoCofre }
+	/** A cópia tem outra senha mestra. */
+	| { situacao: 'senha'; arquivo: string }
+	| { situacao: 'junta'; arquivo: string; iguais: number; importadas: number; comOutraSenha: number };
 
 export interface SenhaNova {
 	id?: string;
@@ -481,6 +628,38 @@ export interface Ajuste {
 	podeNoJogo: boolean;
 	precisaAdmin: boolean;
 	reiniciar: boolean;
+	ganhoPequeno: boolean;
+	/** O que deixa de funcionar neste PC. */
+	alerta: string;
+}
+
+/** Qual placa de vídeo cada jogo usa. */
+export interface EscolhaDePlaca {
+	/** Null quando o PC tem uma placa só. */
+	duas: { forte: string; fraca: string } | null;
+	jogos: (Jogo & { forte: boolean; peloApp: boolean })[];
+}
+
+export interface Medicao {
+	id: string;
+	jogo: string;
+	quando: number;
+	segundos: number;
+	momento: 'antes' | 'depois';
+	media: number;
+	/** Média dos 1% piores quadros. */
+	baixo: number;
+	/** Travadinhas por minuto. */
+	travadas: number;
+	quadros: number;
+	modoJogo: boolean;
+}
+
+export interface EstadoMedidor {
+	medindo: { jogo: string; comeca: number; termina: number } | null;
+	/** Por que a última medição não deu certo. */
+	erro: string;
+	medicoes: Medicao[];
 }
 
 export type AcaoPrograma = 'fechar' | 'prioridade';
@@ -506,10 +685,25 @@ export interface Dica {
 	tom: 'atencao' | 'info';
 }
 
+export interface PlanoDeEnergia {
+	atual: string;
+	/** Posição do controle de energia do Windows, se não estiver no meio. */
+	deslizante: string;
+	naTomada: boolean;
+	/** Null quando já está no melhor para jogos. */
+	recomendado: string | null;
+	texto: string;
+	/** O app consegue trocar por aqui. */
+	mudar: boolean;
+}
+
 export interface AnaliseOtimizacao {
+	energia: PlanoDeEnergia | null;
 	ajustes: Ajuste[];
 	programas: ProgramaPesado[];
 	dicas: Dica[];
+	/** O que faz jogos travarem ou fecharem sozinhos. */
+	estabilidade: Dica[];
 }
 
 export interface Jogo {
@@ -562,7 +756,7 @@ export interface VersaoNova {
 	temInstalador: boolean;
 }
 
-export type SiteOficial = 'nvidia' | 'intel' | 'amd' | 'realtek' | 'directx' | 'visualc' | 'afterburner';
+export type SiteOficial = 'nvidia' | 'intel' | 'amd' | 'realtek' | 'directx' | 'visualc' | 'afterburner' | 'gigabyte';
 
 export interface Componente {
 	id: string;
@@ -604,6 +798,8 @@ export interface LeituraPlaca {
 	limiteFabrica: number | null;
 }
 
+export type ControleVentoinha = 'clevo' | 'nvidia' | 'asus' | 'dell' | 'lenovo' | 'hp' | 'acer';
+
 export interface FonteLeitura {
 	nome: string;
 	ok: boolean;
@@ -616,7 +812,11 @@ export interface Leitura {
 	processador: { temp: number | null; fonte: string; uso: number };
 	ventoinhas: { nome: string; porcento: number | null; rpm: number | null }[];
 	/** Quem aceita comandos de ventoinha neste PC. */
-	controle: 'clevo' | 'nvidia' | null;
+	controle: ControleVentoinha | null;
+	/** Alguns notebooks só deixam ligar tudo no máximo. */
+	ajusteVentoinha: 'percentual' | 'maximo' | null;
+	/** Por que não dá para controlar a ventoinha, e o que fazer. */
+	semControle: { texto: string; suporteGigabyte: boolean } | null;
 	/** De onde vêm as leituras, e por que uma fonte não respondeu. */
 	fontes?: FonteLeitura[];
 	erro: string | null;
@@ -724,6 +924,12 @@ export interface Config {
 	ficarNaBandeja: boolean;
 	/** Pergunta ao GitHub se há versão nova do app. */
 	procurarVersoes: boolean;
+	/** Onde o app abre as páginas. */
+	navegador: 'padrao' | 'edge';
+	/** Mostra o medidor de FPS na aba Otimização. */
+	medidorFps: boolean;
+	/** Escolhe a placa de vídeo dedicada para todo jogo novo que abrir. */
+	placaForteSempre: boolean;
 	/** Fica ao lado do relógio e faz as verificações abaixo de tempos em tempos. */
 	vigia: boolean;
 	ritmo: Ritmo;
@@ -753,12 +959,17 @@ export const CONFIG_PADRAO: Config = {
 	mostrarProtegidos: false,
 	ficarNaBandeja: true,
 	procurarVersoes: true,
+	navegador: 'padrao',
+	medidorFps: false,
+	placaForteSempre: false,
 	vigia: false,
 	ritmo: 'normal',
 	vigiar: {
 		programas: true,
 		defesas: true,
 		espioes: true,
+		integridade: true,
+		aparelhos: true,
 		arquivos: true,
 		rede: true,
 		trafego: true,
@@ -799,7 +1010,10 @@ export interface Api {
 	analisarProgramas(): Promise<Programa[]>;
 	desinstalar(ids: string[]): Promise<Resultado>;
 	analisarInicializacao(): Promise<ItemInicializacao[]>;
-	desativarInicializacao(ids: string[]): Promise<Resultado>;
+	/** Liga ou desliga sem tirar da lista, como o Gerenciador de Tarefas. */
+	mudarInicializacao(ids: string[], ativar: boolean): Promise<Resultado>;
+	/** Tira o registro da inicialização, com backup. */
+	removerInicializacao(ids: string[]): Promise<Resultado>;
 	analisarRegistro(): Promise<ItemRegistro[]>;
 	limparRegistro(ids: string[]): Promise<Resultado>;
 	analisarSeguranca(): Promise<ItemSeguranca[]>;
@@ -813,10 +1027,17 @@ export interface Api {
 	/** Abre a página do VirusTotal com o código do arquivo. O arquivo não é enviado. */
 	consultarArquivo(id: string): Promise<void>;
 	/** Marca como falso positivo o conteúdo exato de cada arquivo. */
-	confiarEmArquivos(ids: string[]): Promise<Resultado>;
+	confiarEmArquivos(ids: string[], nota: string): Promise<Resultado>;
 	excecoes(): Promise<Excecao[]>;
 	tirarExcecao(caminho: string): Promise<void>;
 	analisarPrivacidade(): Promise<AnalisePrivacidade>;
+	aceitarEspiao(id: string, nota: string): Promise<void>;
+	tirarEspiaoAceito(id: string): Promise<void>;
+	/** Abre uma busca com o nome do item, ou a página do VirusTotal com o código do arquivo. */
+	pesquisarEspiao(id: string, onde: 'busca' | 'virustotal'): Promise<void>;
+	/** Sorteia a palavra que a pessoa vai digitar. */
+	comecarIsca(): Promise<string>;
+	conferirIsca(): Promise<ResultadoIsca>;
 	abrirPrivacidade(sensor: 'camera' | 'microfone'): Promise<void>;
 	analisarFirewall(): Promise<AnaliseFirewall>;
 	mudarRegras(ids: string[], acao: AcaoRegra): Promise<Resultado>;
@@ -824,12 +1045,33 @@ export interface Api {
 	mudarPerfil(perfil: string, ligar: boolean): Promise<Resultado>;
 	abrirFirewallWindows(): Promise<void>;
 	bloqueados(): Promise<Bloqueado[]>;
+	/** Descobre nome, MAC, fabricante e dono de quem apareceu na última análise do firewall. */
+	identificarOrigens(): Promise<IdentidadeOrigem[]>;
 	liberarIp(ip: string, confiar: boolean): Promise<Resultado>;
 	esquecerBloqueado(ip: string): Promise<void>;
 	registrarBloqueios(ligar: boolean): Promise<Resultado>;
 	analisarRede(): Promise<AnaliseRede>;
 	medirRede(): Promise<MedidaRede>;
+	/** Pergunta a cada endereço da rede de casa quem está lá. */
+	analisarAparelhos(): Promise<AnaliseAparelhos>;
+	apelidarAparelho(id: string, apelido: string): Promise<AnaliseAparelhos>;
+	marcarAparelho(id: string, situacao: 'conhecido' | 'desconhecido'): Promise<AnaliseAparelhos>;
+	esquecerAparelho(id: string): Promise<AnaliseAparelhos>;
+	/** Tenta as portas mais comuns de um aparelho, ou todas as 65.535, só quando a pessoa pede. */
+	verPortas(id: string, completa: boolean): Promise<AnaliseAparelhos>;
+	pararPortas(): Promise<void>;
+	abrirRoteador(): Promise<void>;
+	/** Compara os arquivos do sistema com a última vez e confere as assinaturas. */
+	analisarIntegridade(): Promise<AnaliseIntegridade>;
+	/** O conteúdo de agora passa a ser o certo. */
+	aceitarArquivos(ids: string[]): Promise<Resultado>;
+	/** Abre a janela para escolher um arquivo. Null quando a pessoa cancela. */
+	vigiarArquivo(): Promise<string | null>;
+	deixarDeVigiar(id: string): Promise<void>;
+	pesquisarVigiado(id: string, onde: 'busca' | 'virustotal'): Promise<void>;
+	abrirAjudaAntivirus(qual: 'defender' | 'kaspersky' | 'bitdefender' | 'eset'): Promise<void>;
 	cortarInternet(id: string): Promise<Resultado>;
+	voltarInternet(id: string): Promise<Resultado>;
 	/** Barra toda conexão vinda de fora, até a pessoa desligar. */
 	blindar(ligar: boolean): Promise<Resultado>;
 	bloquearIp(ip: string): Promise<Resultado>;
@@ -867,6 +1109,11 @@ export interface Api {
 	abrirCofre(senha: string): Promise<EstadoCofre>;
 	trancarCofre(): Promise<EstadoCofre>;
 	trocarSenhaMestra(nova: string, repetida: string): Promise<EstadoCofre>;
+	/** Troca o cofre por um vazio. Só como administrador e com APAGAR digitado. */
+	esqueciSenhaMestra(confirmacao: string, guardar: boolean): Promise<EstadoCofre>;
+	/** Soma as contas de um cofre antigo às de agora e devolve quantas entraram. */
+	recuperarCofreAntigo(id: string, senha: string): Promise<number>;
+	apagarCofreAntigo(id: string): Promise<EstadoCofre>;
 	senhas(): Promise<Senha[]>;
 	verSenha(id: string): Promise<string>;
 	/** Copia e limpa a área de transferência depois de 30 segundos. */
@@ -886,7 +1133,11 @@ export interface Api {
 	esquecerEmail(email: string): Promise<void>;
 	/** Devolve null quando a pessoa cancela. */
 	salvarCopiaCofre(): Promise<string | null>;
-	usarCopiaCofre(): Promise<EstadoCofre | null>;
+	usarCopiaCofre(): Promise<ResultadoCopia | null>;
+	/** Quando a cópia escolhida tem outra senha mestra. */
+	juntarCopiaCofre(senha: string): Promise<ResultadoCopia>;
+	/** Esconde a janela das capturas só enquanto há senhas à vista. */
+	senhasNaTela(oque: 'aba' | 'codigo', sim: boolean): Promise<void>;
 	analisarOtimizacao(): Promise<AnaliseOtimizacao>;
 	mudarAjuste(id: string, acao: 'aplicar' | 'voltar'): Promise<Resultado>;
 	ajusteNoJogo(id: string, ligar: boolean): Promise<void>;
@@ -898,6 +1149,14 @@ export interface Api {
 	/** Marca o último programa em tela cheia como jogo. */
 	marcarComoJogo(): Promise<EstadoJogo>;
 	esquecerJogo(nome: string): Promise<EstadoJogo>;
+	analisarPlacas(): Promise<EscolhaDePlaca>;
+	/** Vale na próxima vez que o jogo abrir. */
+	mudarPlaca(caminho: string, forte: boolean): Promise<EscolhaDePlaca>;
+	adicionarJogo(): Promise<EscolhaDePlaca | null>;
+	estadoMedidor(): Promise<EstadoMedidor>;
+	programasParaMedir(): Promise<Jogo[]>;
+	medirFps(caminho: string, segundos: number, momento: 'antes' | 'depois'): Promise<EstadoMedidor>;
+	apagarMedicao(id: string): Promise<EstadoMedidor>;
 	analisarDrivers(): Promise<AnaliseDrivers>;
 	instalarComponentes(ids: string[]): Promise<Resultado>;
 	verificarWindows(): Promise<string>;
@@ -922,7 +1181,7 @@ export interface Api {
 	excluirBackup(id: string): Promise<Resultado>;
 	excluirVencidos(): Promise<Resultado>;
 	gerarRelatorio(): Promise<string>;
-	abrirPasta(qual: 'logs' | 'backups' | 'relatorios'): Promise<void>;
+	abrirPasta(qual: 'logs' | 'backups' | 'relatorios' | 'licencas'): Promise<void>;
 	mostrarNoExplorador(id: string): Promise<void>;
 	reabrirComoAdministrador(): Promise<void>;
 	registrarErroDaTela(texto: string): Promise<void>;

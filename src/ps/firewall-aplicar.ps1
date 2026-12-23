@@ -1,4 +1,4 @@
-# As regras criadas aqui tem nome PCCleaner-*. So essas podem ser apagadas; as outras so ligam e desligam.
+# As regras criadas aqui tem nome PCCleaner-*. As outras so saem com backup, por registro-aplicar.ps1.
 param([string]$Entrada, [string]$Saida)
 . "$PSScriptRoot\comum.ps1"
 $e = Ler-Entrada $Entrada
@@ -22,6 +22,13 @@ function Aplicar($i) {
             $nome = [IO.Path]::GetFileNameWithoutExtension($i.caminho)
             foreach ($d in 'Inbound', 'Outbound') {
                 New-NetFirewallRule -Name "PCCleaner-$([guid]::NewGuid())" -DisplayName "PC Cleaner: $nome sem internet" -Program $i.caminho -Direction $d -Action Block -ErrorAction Stop | Out-Null
+            }
+        }
+        # Tira so os cortes que o app fez para este programa
+        'liberarPrograma' {
+            foreach ($n in @($i.nomes)) {
+                if ($n -notlike 'PCCleaner-*') { throw 'So as regras criadas pelo app podem ser apagadas' }
+                Remove-NetFirewallRule -Name $n -ErrorAction Stop
             }
         }
         'bloquearIp' {

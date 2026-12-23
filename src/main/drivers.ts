@@ -21,6 +21,7 @@ export const SITES: Record<SiteOficial, string> = {
 	directx: 'https://www.microsoft.com/pt-br/download/details.aspx?id=8109',
 	visualc: 'https://learn.microsoft.com/pt-br/cpp/windows/latest-supported-vc-redist',
 	afterburner: 'https://www.msi.com/Landing/afterburner/graphics-cards',
+	gigabyte: 'https://www.gigabyte.com/Support',
 };
 
 const TIPOS: Record<string, string> = { DISPLAY: 'Placa de vídeo', NET: 'Rede', MEDIA: 'Som', BLUETOOTH: 'Bluetooth' };

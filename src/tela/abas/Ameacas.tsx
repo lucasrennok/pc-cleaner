@@ -11,6 +11,7 @@ import {
 	Etiqueta,
 	ListaConfirmacao,
 	Marcador,
+	Secao,
 	TabelaVerificacoes,
 	useSelecao,
 } from '../componentes.tsx';
@@ -36,6 +37,7 @@ export function Ameacas() {
 	const marcados = itens.filter((i) => sel.tem(i.id));
 	const isolaveis = marcados.filter((i) => !i.bloqueio);
 	const [confiando, setConfiando] = useState(false);
+	const [nota, setNota] = useState('');
 	const ativos = d?.antivirus.filter((a) => a.ligado) ?? [];
 
 	const antivirus = async () => {
@@ -72,40 +74,41 @@ export function Ameacas() {
 				</button>
 			</div>
 			<Conteudo chave="ameacas" dados={d && [d]} vazio="">
-				{itens.length === 0 && <p>Nenhum sinal suspeito em {plural(d?.verificados ?? 0, 'arquivo conferido', 'arquivos conferidos')}.</p>}
-				{itens.map((i) => (
-					<div key={i.id} className="linha">
-						<Marcador rotulo={i.nome} marcado={sel.tem(i.id)} aoMudar={() => sel.alternar(i.id)} />
-						<div className="linha-texto">
-							<strong>{i.nome}</strong>{' '}
-							<Etiqueta tom={i.nivel === 'alto' ? 'perigo' : 'atencao'}>{i.nivel === 'alto' ? 'Muito suspeito' : 'Confira'}</Etiqueta>
-							<p className="caminho" title={i.caminho}>
-								{i.caminho}
-							</p>
-							<ul className="motivos">
-								{i.motivos.map((m) => (
-									<li key={m}>{m}</li>
-								))}
-							</ul>
-							<p>
-								{i.onde.map((o) => ONDE[o] ?? o).join(', ')}
-								{i.bloqueio && `. Não dá para isolar por aqui: ${i.bloqueio.toLowerCase()}`}
-							</p>
+				<Secao primeira titulo="Arquivos suspeitos" conta={itens.length}>
+					{itens.length === 0 && <p>Nenhum sinal suspeito em {plural(d?.verificados ?? 0, 'arquivo conferido', 'arquivos conferidos')}.</p>}
+					{itens.map((i) => (
+						<div key={i.id} className="linha">
+							<Marcador rotulo={i.nome} marcado={sel.tem(i.id)} aoMudar={() => sel.alternar(i.id)} />
+							<div className="linha-texto">
+								<strong>{i.nome}</strong>{' '}
+								<Etiqueta tom={i.nivel === 'alto' ? 'perigo' : 'atencao'}>{i.nivel === 'alto' ? 'Muito suspeito' : 'Confira'}</Etiqueta>
+								<p className="caminho" title={i.caminho}>
+									{i.caminho}
+								</p>
+								<ul className="motivos">
+									{i.motivos.map((m) => (
+										<li key={m}>{m}</li>
+									))}
+								</ul>
+								<p>
+									{i.onde.map((o) => ONDE[o] ?? o).join(', ')}
+									{i.bloqueio && `. Não dá para isolar por aqui: ${i.bloqueio.toLowerCase()}`}
+								</p>
+							</div>
+							<span className="numero">{tamanho(i.bytes)}</span>
+							<button
+								className="botao"
+								title="Abre o site só com o código do arquivo. O arquivo não é enviado."
+								onClick={() => void api.consultarArquivo(i.id).catch((e: Error) => avisar({ tipo: 'erro', titulo: e.message, linhas: [] }))}
+							>
+								<ExternalLink size={16} />
+								Ver no VirusTotal
+							</button>
 						</div>
-						<span className="numero">{tamanho(i.bytes)}</span>
-						<button
-							className="botao"
-							title="Abre o site só com o código do arquivo. O arquivo não é enviado."
-							onClick={() => void api.consultarArquivo(i.id).catch((e: Error) => avisar({ tipo: 'erro', titulo: e.message, linhas: [] }))}
-						>
-							<ExternalLink size={16} />
-							Ver no VirusTotal
-						</button>
-					</div>
-				))}
+					))}
+				</Secao>
 				{(dados.excecoes?.length ?? 0) > 0 && (
-					<>
-						<h2 className="solto">Marcados como falso positivo</h2>
+					<Secao titulo="Marcados como falso positivo" conta={dados.excecoes!.length}>
 						<p className="fraco">
 							Só ficam fora da lista enquanto o arquivo for exatamente o mesmo. Se ele mudar, ou se surgir outro sinal, volta a aparecer.
 						</p>
@@ -114,6 +117,7 @@ export function Ameacas() {
 								<div className="linha-texto">
 									<strong>{e.caminho.split('\\').at(-1)}</strong>
 									<p className="caminho">{e.caminho}</p>
+									{e.nota && <p>Sua nota: {e.nota}</p>}
 									<p>{e.motivos.join('. ')}</p>
 								</div>
 								<span className="fraco">Desde {dataCurta(e.quando)}</span>
@@ -122,10 +126,11 @@ export function Ameacas() {
 								</button>
 							</div>
 						))}
-					</>
+					</Secao>
 				)}
-				<h2 className="solto">Defesas contra rootkits</h2>
-				<TabelaVerificacoes itens={d?.sistema ?? []} />
+				<Secao titulo="Defesas contra rootkits" conta={d?.sistema.length ?? 0}>
+					<TabelaVerificacoes itens={d?.sistema ?? []} />
+				</Secao>
 			</Conteudo>
 			<BarraSelecao
 				texto={sel.ids.length ? plural(sel.ids.length, 'arquivo marcado', 'arquivos marcados') : null}
@@ -134,7 +139,7 @@ export function Ameacas() {
 				aoLimpar={sel.limpar}
 				aoAgir={() => setConfirmando(true)}
 			>
-				<button className="botao" disabled={!!mudando} onClick={() => setConfiando(true)}>
+				<button className="botao" disabled={!!mudando} onClick={() => (setNota(''), setConfiando(true))}>
 					É falso positivo
 				</button>
 			</BarraSelecao>
@@ -147,7 +152,11 @@ export function Ameacas() {
 					aoConfirmar={() =>
 						void mudar(
 							'Marcando',
-							() => api.confiarEmArquivos(marcados.map((i) => i.id)),
+							() =>
+								api.confiarEmArquivos(
+									marcados.map((i) => i.id),
+									nota,
+								),
 							(r) => plural(r.feitos, 'arquivo marcado como falso positivo', 'arquivos marcados como falso positivo'),
 							'ameacas',
 							'excecoes',
@@ -155,6 +164,10 @@ export function Ameacas() {
 					}
 				>
 					<ListaConfirmacao itens={marcados.map((i) => ({ nome: i.caminho }))} />
+					<label className="entrada">
+						<span>Por que você confia? (opcional)</span>
+						<textarea rows={2} maxLength={500} value={nota} onChange={(e) => setNota(e.target.value)} />
+					</label>
 					<p>Confira antes no VirusTotal. A exceção vale só para este arquivo como está hoje, e dá para desfazer nesta aba.</p>
 				</Dialogo>
 			)}

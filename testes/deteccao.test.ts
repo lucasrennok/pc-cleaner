@@ -3,7 +3,8 @@ import { after, before, test } from 'node:test';
 import { avaliarArquivo, avaliarSistema, type ArquivoBruto } from '../src/main/ameacas.ts';
 import { lerWinget, semSuporte, versoesConhecidas } from '../src/main/atualizacoes.ts';
 import { pastas } from '../src/main/caminhos.ts';
-import { avaliarRegra, lerBloqueios } from '../src/main/firewall.ts';
+import { avaliarRegra } from '../src/main/firewall.ts';
+import { lerBloqueios } from '../src/main/origens.ts';
 import {
 	agruparPorPrograma,
 	detectarAtaque,
@@ -90,7 +91,10 @@ test('firewall: soma tentativas barradas por origem', () => {
 		'2026-12-22 10:00:00 ALLOW TCP 1.2.3.4 192.168.0.5 1 2 0 - 0 0 0 - - - RECEIVE',
 		'2026-12-22 10:00:00 DROP UDP 192.168.0.5 9.9.9.9 1 2 0 - - - - - - - SEND',
 	].join('\r\n');
-	assert.deepEqual(lerBloqueios(log), [{ ip: '203.0.113.9', tentativas: 20, portas: 20 }]);
+	assert.deepEqual(
+		lerBloqueios(log).map((o) => [o.ip, o.tentativas, o.portas, o.parece, o.nivel, o.local]),
+		[['203.0.113.9', 20, 20, 'Varredura de 20 portas', 'perigo', false]],
+	);
 });
 
 test('rede: lê o ping em português e em inglês', () => {

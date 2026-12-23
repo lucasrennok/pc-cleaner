@@ -137,13 +137,14 @@ test('uma cópia volta em outro PC, e um arquivo qualquer é recusado', async ()
 	const outro = novo();
 	const lixo = path.join(pc.raiz, 'lixo.cofre');
 	fs.writeFileSync(lixo, '{"versao":1}');
-	assert.throws(() => outro.usarCopia(lixo), /não é uma cópia/);
-	assert.equal(outro.usarCopia(copia).aberto, false);
+	assert.throws(() => outro.adotarCopia(lixo), /não é uma cópia/);
+	assert.equal(outro.adotarCopia(copia).aberto, false);
 	await outro.abrir(codigo);
 	assert.equal(outro.listar()[0]!.nome, 'E-mail');
-	// Com senhas aqui, trocar por uma cópia exige a senha mestra.
+	// Com senhas aqui, uma cópia nunca entra no lugar delas, e juntar exige a senha mestra.
+	assert.throws(() => outro.adotarCopia(copia), /Já há senhas/);
 	outro.trancar();
-	assert.throws(() => outro.usarCopia(copia), /trancadas/);
+	await assert.rejects(outro.juntarCopia(copia, null), /trancadas/);
 });
 
 test('gera senhas com o que foi pedido', () => {

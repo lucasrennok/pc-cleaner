@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
 	AnaliseAmeacas,
+	AnaliseAparelhos,
+	AnaliseIntegridade,
 	AnalisePrivacidade,
 	AnaliseAtualizacoes,
 	AnaliseDisco,
@@ -12,6 +14,7 @@ import type {
 	Bloqueado,
 	Config,
 	Disco,
+	EscolhaDePlaca,
 	Estado,
 	EstadoCofre,
 	Evento,
@@ -19,6 +22,7 @@ import type {
 	Extensao,
 	FichaHardware,
 	Guia,
+	IdentidadeOrigem,
 	ItemInicializacao,
 	ItemLimpeza,
 	ItemRegistro,
@@ -52,6 +56,10 @@ export interface Dados {
 	privacidade: AnalisePrivacidade;
 	excecoes: Excecao[];
 	bloqueados: Bloqueado[];
+	aparelhos: AnaliseAparelhos;
+	integridade: AnaliseIntegridade;
+	placas: EscolhaDePlaca;
+	origens: IdentidadeOrigem[];
 	problemas: Problema[];
 	backups: Backup[];
 }
@@ -78,6 +86,10 @@ const BUSCAR: { [K in Chave]: () => Promise<Dados[K]> } = {
 	privacidade: () => api.analisarPrivacidade(),
 	excecoes: () => api.excecoes(),
 	bloqueados: () => api.bloqueados(),
+	origens: () => api.identificarOrigens(),
+	aparelhos: () => api.analisarAparelhos(),
+	integridade: () => api.analisarIntegridade(),
+	placas: () => api.analisarPlacas(),
 	problemas: () => api.analisarProblemas(),
 	backups: () => api.backups(),
 };

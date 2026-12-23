@@ -3,6 +3,7 @@ import * as backup from './backup.ts';
 import { pastas } from './caminhos.ts';
 import { estaVazia, medir, varrer } from './disco.ts';
 import { lerExtensoes } from './extensoes-lidas.ts';
+import { procurarIsca } from './isca.ts';
 import { textoDoErro } from './log.ts';
 
 // Roda fora do processo principal para a janela não travar enquanto lê, move ou apaga arquivos.
@@ -10,6 +11,7 @@ import { textoDoErro } from './log.ts';
 export type Pedido =
 	| { tipo: 'medir'; alvos: { caminho: string; antesDe?: number }[] }
 	| { tipo: 'extensoes' }
+	| { tipo: 'isca'; palavra: string; desde: number; pastas: string[]; fora: string[] }
 	| { tipo: 'vazias'; pastas: string[] }
 	| { tipo: 'varrer'; raiz: string; minimoPasta: number; minimoArquivo: number }
 	/** Sem `backup`, apaga de vez. */
@@ -26,6 +28,8 @@ function executar(p: Pedido) {
 				avisar(a.caminho);
 				return medir(a.caminho, a.antesDe);
 			});
+		case 'isca':
+			return procurarIsca({ ...p, avisar });
 		case 'extensoes':
 			return lerExtensoes();
 		case 'vazias':

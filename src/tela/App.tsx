@@ -9,9 +9,11 @@ import {
 	Gamepad2,
 	KeyRound,
 	Thermometer,
+	ChevronDown,
 	CircleArrowUp,
 	Brush,
 	Eye,
+	FileCheck,
 	Gauge,
 	HardDrive,
 	ListX,
@@ -33,6 +35,7 @@ import { Configuracoes } from './abas/Configuracoes.tsx';
 import { Discos } from './abas/Discos.tsx';
 import { Firewall } from './abas/Firewall.tsx';
 import { Extensoes } from './abas/Extensoes.tsx';
+import { Integridade } from './abas/Integridade.tsx';
 import { Hardware } from './abas/Hardware.tsx';
 import { Limpeza } from './abas/Limpeza.tsx';
 import { Inicializacao, Registro } from './abas/Listas.tsx';
@@ -63,6 +66,7 @@ const ABAS = {
 	hardware: ['Dados do PC', Cpu],
 	seguranca: ['Segurança', ShieldCheck],
 	ameacas: ['Ameaças', Bug],
+	integridade: ['Integridade', FileCheck],
 	firewall: ['Firewall', BrickWallShield],
 	rede: ['Rede', Wifi],
 	atualizacoes: ['Atualizações', CircleArrowUp],
@@ -78,7 +82,7 @@ const SECOES: [string | null, Aba[]][] = [
 	[null, ['painel']],
 	['Limpar', ['limpeza', 'programas', 'inicializacao', 'extensoes', 'arquivos', 'registro']],
 	['Desempenho', ['otimizacao', 'temperaturas', 'hardware']],
-	['Proteger', ['senhas', 'seguranca', 'ameacas', 'firewall', 'rede', 'atualizacoes', 'vigia']],
+	['Proteger', ['senhas', 'seguranca', 'ameacas', 'integridade', 'firewall', 'rede', 'atualizacoes', 'vigia']],
 	[null, ['backups', 'configuracoes', 'erros']],
 ];
 
@@ -91,6 +95,7 @@ const TELAS: Record<Exclude<Aba, 'painel'>, () => React.JSX.Element> = {
 	registro: Registro,
 	seguranca: Seguranca,
 	ameacas: Ameacas,
+	integridade: Integridade,
 	firewall: Firewall,
 	rede: Rede,
 	atualizacoes: Atualizacoes,
@@ -112,8 +117,9 @@ const PRECISA: Partial<Record<Aba, Chave[]>> = {
 	otimizacao: ['otimizacao'],
 	seguranca: ['privacidade', 'seguranca'],
 	ameacas: ['ameacas', 'excecoes'],
+	integridade: ['integridade'],
 	firewall: ['firewall', 'bloqueados'],
-	rede: ['rede'],
+	rede: ['rede', 'aparelhos'],
 	atualizacoes: ['atualizacoes'],
 	backups: ['backups'],
 };
@@ -128,11 +134,25 @@ function apontar(main: HTMLElement, alvo: string): () => void {
 		clearInterval(t);
 		const linha = achado?.closest('tr, .linha, section');
 		if (!linha) return;
+		// Uma lista recolhida abre para mostrar o item.
+		const secao = achado?.closest('details');
+		if (secao) secao.open = true;
+		if (achado?.closest('[hidden]')) achado.closest('.grupo')?.querySelector<HTMLButtonElement>('.recolher-grupo')?.click();
 		linha.scrollIntoView({ block: 'center' });
 		linha.classList.add('apontado');
 		window.setTimeout(() => linha.classList.remove('apontado'), 5000);
 	}, 300);
 	return () => clearInterval(t);
+}
+
+/** Quais partes do menu a pessoa deixou recolhidas. Vale também na próxima vez que o app abrir. */
+function lerRecolhidas(): string[] {
+	try {
+		const v: unknown = JSON.parse(localStorage.getItem('menu-recolhido') ?? '[]');
+		return Array.isArray(v) ? v.filter((t): t is string => SECOES.some(([titulo]) => titulo === t)) : [];
+	} catch {
+		return [];
+	}
 }
 
 export function App() {
@@ -151,6 +171,16 @@ export function App() {
 	const setAba = (nova: Aba) => {
 		setAbaAtual(nova);
 		fecharAviso();
+	};
+	const [recolhidas, setRecolhidas] = useState(lerRecolhidas);
+	const alternar = (titulo: string) => {
+		const novas = recolhidas.includes(titulo) ? recolhidas.filter((t) => t !== titulo) : [...recolhidas, titulo];
+		setRecolhidas(novas);
+		try {
+			localStorage.setItem('menu-recolhido', JSON.stringify(novas));
+		} catch {
+			// Sem onde guardar, vale até fechar o app.
+		}
 	};
 	const principal = useRef<HTMLElement>(null);
 	const irPara = ({ aba: destino, alvo }: Destino) => {
@@ -174,6 +204,7 @@ export function App() {
 		document.documentElement.dataset.tema = estado.config.tema;
 	}, [estado.config.tema]);
 	useEffect(() => void principal.current?.scrollTo(0, 0), [aba]);
+	useEffect(() => void api.senhasNaTela('aba', aba === 'senhas'), [aba]);
 	const Tela = aba === 'painel' ? null : TELAS[aba];
 	return (
 		<div className="janela">
@@ -191,20 +222,31 @@ export function App() {
 						</span>
 					</button>
 				)}
-				{SECOES.map(([titulo, abas], i) => (
-					<div key={i} role="group" aria-label={titulo ?? undefined}>
-						{titulo && <p className="secao">{titulo}</p>}
-						{abas.map((id) => {
-							const [nome, Icone] = ABAS[id];
-							return (
-								<button key={id} aria-current={aba === id ? 'page' : undefined} onClick={() => setAba(id)}>
-									<Icone size={18} aria-hidden />
-									{nome}
+				{SECOES.map(([titulo, abas], i) => {
+					const fechada = titulo !== null && recolhidas.includes(titulo);
+					return (
+						<div key={i} role="group" aria-label={titulo ?? undefined}>
+							{titulo && (
+								<button className="secao" aria-expanded={!fechada} onClick={() => alternar(titulo)}>
+									{titulo}
+									<ChevronDown size={15} aria-hidden />
 								</button>
-							);
-						})}
-					</div>
-				))}
+							)}
+							{/* Recolhida, a seção ainda mostra a aba aberta, para a pessoa não se perder. */}
+							{abas
+								.filter((id) => !fechada || id === aba)
+								.map((id) => {
+									const [nome, Icone] = ABAS[id];
+									return (
+										<button key={id} aria-current={aba === id ? 'page' : undefined} onClick={() => setAba(id)}>
+											<Icone size={18} aria-hidden />
+											{nome}
+										</button>
+									);
+								})}
+						</div>
+					);
+				})}
 				<button className="sair" onClick={() => void api.sair()}>
 					<LogOut size={18} aria-hidden />
 					Sair do app

@@ -9,11 +9,13 @@ import type {
 	NovoEvento,
 	OpcoesSenha,
 	PeriodoTermico,
+	ResultadoCopia,
 	SenhaNova,
 } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
 import { criarCofre, gerarSenha } from './cofre.ts';
 import { enviarTexto } from './conversa.ts';
+import { lerAte } from './guardar.ts';
 import { lerContas } from './importar-senhas.ts';
 import { Esperado, registrarErro } from './log.ts';
 import { criarTermica, type FerramentasTermicas } from './termica.ts';
@@ -36,7 +38,17 @@ export interface ContextoProtegido {
 const LIMPAR_EM = 30_000;
 
 export function criarProtegidos(ctx: ContextoProtegido) {
-	const cofre = criarCofre(() => ctx.config().minutosTrancar);
+	/** A aba Senhas está na tela. Fora dela não há nada para esconder, mesmo com o cofre aberto. */
+	let naAba = false;
+	let criando = false;
+	/** Com senhas na tela, a janela some de capturas, gravações e transmissões. */
+	const ajustarCaptura = () => ctx.janela()?.setContentProtection(criando || (naAba && cofre.estado().aberto));
+	const cofre = criarCofre(
+		() => ctx.config().minutosTrancar,
+		undefined,
+		undefined,
+		() => ajustarCaptura(),
+	);
 	const termica = criarTermica({ ...ctx.hardware, exigirSenha: cofre.exigir, notificar: ctx.notificar, anotar: ctx.anotar });
 	let limpar: NodeJS.Timeout | null = null;
 	let copiada = '';
@@ -58,26 +70,75 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 		limpar = setTimeout(() => void limparCopia(), LIMPAR_EM);
 	}
 
-	/** Com senhas na tela, a janela some de capturas, gravações e transmissões. */
-	const esconder = (sim: boolean) => ctx.janela()?.setContentProtection(sim);
+	/** O caminho fica aqui: a tela nunca escolhe qual arquivo ler. */
+	let copia: string | null = null;
+	async function juntar(senha: string | null): Promise<ResultadoCopia> {
+		const r = await cofre.juntarCopia(copia!, senha);
+		if (!r) return { situacao: 'senha', arquivo: copia! };
+		const arquivo = copia!;
+		copia = null;
+		return { situacao: 'junta', arquivo, ...r };
+	}
 
 	const op = {
 		estadoCofre: async () => {
-			const e = cofre.estado();
-			if (!e.novo) esconder(e.aberto);
-			return e;
+			// Também é por aqui que o tempo sem uso tranca e libera a captura.
+			return cofre.estado();
 		},
 		criarSenhaMestra: async () => {
-			esconder(true);
-			return cofre.criar();
+			const codigo = cofre.criar();
+			criando = true;
+			ajustarCaptura();
+			return codigo;
 		},
-		confirmarSenhaMestra: (final: string) => cofre.confirmar(String(final)),
-		abrirCofre: (senha: string) => cofre.abrir(String(senha)),
+		/** A tela diz se há senhas, ou o código da primeira vez, à vista. */
+		senhasNaTela: async (oque: 'aba' | 'codigo', sim: boolean) => {
+			if (oque === 'aba') naAba = sim === true;
+			else criando = sim === true;
+			ajustarCaptura();
+		},
+		confirmarSenhaMestra: async (final: string) => {
+			const e = await cofre.confirmar(String(final));
+			ajustarCaptura();
+			return e;
+		},
+		abrirCofre: async (senha: string) => {
+			const e = await cofre.abrir(String(senha));
+			ajustarCaptura();
+			return e;
+		},
 		trancarCofre: async () => {
 			cofre.trancar();
 			return cofre.estado();
 		},
 		trocarSenhaMestra: (nova: string, repetida: string) => cofre.trocar(String(nova), String(repetida)),
+		esqueciSenhaMestra: async (confirmacao: string, guardar: boolean) => {
+			// O botão some sem administrador, mas quem decide é aqui.
+			if (!ctx.hardware.administrador) throw new Esperado('Começar de novo precisa do app aberto como administrador');
+			if (String(confirmacao).trim().toUpperCase() !== 'APAGAR') throw new Esperado('Digite APAGAR para confirmar');
+			const e = cofre.esquecer(guardar !== false);
+			ctx.anotar({
+				tipo: 'app',
+				gravidade: 'atencao',
+				aba: 'senhas',
+				titulo: 'O gerenciador de senhas foi zerado',
+				detalhe:
+					guardar !== false
+						? 'O cofre antigo continua trancado por 30 dias, na aba Senhas, para o caso de você lembrar a senha.'
+						: 'O cofre antigo foi apagado de vez.',
+			});
+			return e;
+		},
+		recuperarCofreAntigo: async (id: string, senha: string) => {
+			const r = await cofre.juntarCopia(cofre.arquivoAntigo(String(id)), String(senha));
+			// As contas já estão no cofre de agora, então o antigo não serve para mais nada.
+			if (r) cofre.apagarAntigo(String(id));
+			return r?.importadas ?? 0;
+		},
+		apagarCofreAntigo: async (id: string) => {
+			cofre.exigir();
+			return cofre.apagarAntigo(String(id));
+		},
 		senhas: async () => cofre.listar(),
 		verSenha: async (id: string) => cofre.ver(String(id)),
 		copiarSenha: async (id: string) => copiar(cofre.ver(String(id))),
@@ -105,7 +166,15 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 			};
 			const j = ctx.janela();
 			const { filePaths } = j ? await dialog.showOpenDialog(j, opcoes) : await dialog.showOpenDialog(opcoes);
-			return filePaths[0] ? cofre.usarCopia(filePaths[0]) : null;
+			const arquivo = filePaths[0];
+			if (!arquivo) return null;
+			if (cofre.estado().novo) return { situacao: 'adotada' as const, estado: cofre.adotarCopia(arquivo) };
+			copia = arquivo;
+			return juntar(null);
+		},
+		juntarCopiaCofre: async (senha: string) => {
+			if (!copia) throw new Esperado('Escolha o arquivo de novo');
+			return juntar(String(senha));
 		},
 		importarSenhas: async () => {
 			cofre.exigir();
@@ -118,8 +187,7 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 			const { filePaths } = j ? await dialog.showOpenDialog(j, opcoes) : await dialog.showOpenDialog(opcoes);
 			const arquivo = filePaths[0];
 			if (!arquivo) return null;
-			if (fs.statSync(arquivo).size > 20 * 1024 * 1024) throw new Error('O arquivo é grande demais para ser uma lista de senhas');
-			const { contas, invalidas } = lerContas(fs.readFileSync(arquivo, 'utf8'));
+			const { contas, invalidas } = lerContas(lerAte(arquivo, 20 * 1024 * 1024));
 			const r = cofre.importar(contas);
 			importado = arquivo;
 			return { arquivo, invalidas, ...r };
@@ -127,7 +195,13 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 		apagarImportado: async () => {
 			if (!importado) throw new Esperado('Não há arquivo importado para apagar');
 			// Escreve por cima antes de apagar. Em SSD não é garantia, mas não custa.
-			fs.writeFileSync(importado, Buffer.alloc(fs.statSync(importado).size));
+			const d = fs.openSync(importado, 'r+');
+			try {
+				fs.writeSync(d, Buffer.alloc(fs.fstatSync(d).size));
+				fs.fsyncSync(d);
+			} finally {
+				fs.closeSync(d);
+			}
 			fs.rmSync(importado);
 			importado = null;
 		},
@@ -165,11 +239,11 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 			if (cofre.estado().aberto) {
 				const antes = new Set(
 					cofre
-						.listar()
+						.listar(false)
 						.filter((s) => s.vazada)
 						.map((s) => s.nome),
 				);
-				for (const nome of (await cofre.conferirVazadas(vezes)).filter((n) => !antes.has(n)))
+				for (const nome of (await cofre.conferirVazadas(vezes, false)).filter((n) => !antes.has(n)))
 					achados.push({ titulo: `A senha de ${nome} já vazou`, detalhe: 'Troque por uma nova, gerada pelo app.', alvo: nome });
 			}
 			return achados;

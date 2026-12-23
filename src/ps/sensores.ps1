@@ -142,9 +142,17 @@ public static class Afterburner {
 }
 '@
 Add-Type -AssemblyName System.Windows.Forms
+. "$PSScriptRoot\marcas.ps1"
 $placa = [Nvml]::Abrir()
 $fansNvidia = if ($placa) { [Nvml]::Ventoinhas() } else { 0 }
 $controle = $(if ($fansNvidia) { 'nvidia' } else { $null })
+# Notebook de outra marca, com os comandos de marcas.ps1
+$marca = $null
+$mandouMarca = $null
+$sistema = Get-CimInstance Win32_ComputerSystem | Select-Object -First 1
+$maquina = [pscustomobject]@{ fabricante = [string]$sistema.Manufacturer; modelo = [string]$sistema.Model
+    notebook = [bool]($sistema.PCSystemType -eq 2 -or (Get-CimInstance Win32_Battery | Select-Object -First 1))
+    clevo = [string]$sistema.Manufacturer -match 'clevo' -or [bool](Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'ACPI\\CLV0001%'" | Select-Object -First 1) }
 # Duas portas para o mesmo chip do notebook: 'dchu' e a do Control Center 3, que tambem le sem administrador,
 # e 'wmi' e a dos modelos mais antigos, que so responde a administradores.
 $porta = $null
@@ -175,6 +183,10 @@ function Abrir-Notebook($semDchu) {
         }
     }
     if ($script:porta) { $script:controle = 'clevo' }
+    elseif ($maquina.notebook) {
+        try { $script:marca = Abrir-Marca $maquina.fabricante } catch { $script:marca = $null }
+        if ($script:marca.ajuste) { $script:controle = $script:marca.nome }
+    }
 }
 $mandando = $false
 $teto = $false
@@ -231,7 +243,7 @@ function Ler-Notebook {
 function Num($v) { if ($v -lt 0) { return $null }; return [math]::Round($v, 1) }
 function Soltar {
     if ($script:mandando) {
-        if ($porta) { Devolver } else { for ($f = 0; $f -lt $fansNvidia; $f++) { [Nvml]::Automatica($f) } }
+        if ($porta) { Devolver } elseif ($controle -eq $marca.nome) { & $marca.devolver $marca; $script:mandouMarca = $null } else { for ($f = 0; $f -lt $fansNvidia; $f++) { [Nvml]::Automatica($f) } }
         $script:mandando = $false
     }
     if ($script:teto) { [Nvml]::TetoClock(0) | Out-Null; $script:teto = $false }
@@ -261,6 +273,15 @@ function Obedecer($e) {
                 Mandar-Velocidade ($b + $b * 0x100 + $b * 0x10000)
             }
         }
+        elseif ($controle -eq $marca.nome) {
+            $script:mandando = $true
+            # Alguns devolvem sozinhos depois de um tempo, entao repete a cada 30 segundos
+            $agora = [Environment]::TickCount
+            if (-not $mandouMarca -or $mandouMarca[0] -ne $p -or [math]::Abs($agora - $mandouMarca[1]) -gt 30000) {
+                & $marca.mandar $p $marca
+                $script:mandouMarca = @($p, $agora)
+            }
+        }
         else { $script:mandando = $true; for ($f = 0; $f -lt $fansNvidia; $f++) { if ([Nvml]::Mudar($f, $p) -ne 0) { throw 'A placa recusou a velocidade da ventoinha' } } }
     }
     # Algumas placas de notebook nao aceitam o teto. Os outros limites continuam valendo.
@@ -283,6 +304,14 @@ function Ler($erro) {
             if ($n -eq 0) { $tClevo = $t } else { $tVideo = $t }
             $volta = if (-not $x.contador) { 0 } elseif ($g5) { $x.contador * 16 } else { [math]::Round(2156220 / $x.contador) }
             $fans += [pscustomobject]@{ nome = $(if ($n -eq 0) { 'Processador' } else { 'Placa de video' }); porcento = $(if ($g5) { $x.bruto } else { [math]::Round($x.bruto / 2.55) }); rpm = $volta }
+            $n++
+        }
+    }
+    elseif ($marca) {
+        $n = 0
+        foreach ($x in @(& $marca.ler $marca)) {
+            if ($n -eq 0) { $tClevo = $x.temp } elseif ($n -eq 1) { $tVideo = $x.temp }
+            $fans += [pscustomobject]@{ nome = $x.nome; porcento = $x.porcento; rpm = $x.rpm }
             $n++
         }
     }
@@ -314,6 +343,8 @@ function Ler($erro) {
         fontes = [pscustomobject]@{ nvidia = $(if ($placa) { 'ok' } else { 'ausente' }); dchu = $estados.dchu; wmi = $estados.wmi; afterburner = $(if ($ab.Count) { 'ok' } else { 'ausente' }) }
         ventoinhas = @($fans)
         controle = $controle
+        ajuste = $(if (-not $controle) { $null } elseif ($controle -eq $marca.nome) { $marca.ajuste } else { 'percentual' })
+        pc = $maquina
         dialeto = $script:dialeto
         naTomada = [string][Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -ne 'Offline'
         erro = $erro

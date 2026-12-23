@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import { isIP } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { plural } from '../compartilhado/formato.ts';
 import type {
@@ -16,6 +17,9 @@ import type {
 	Api,
 	Ataque,
 	Atualizacao,
+	Espiao,
+	IdentidadeOrigem,
+	OrigemBloqueada,
 	MedidaRede,
 	OrigemAtualizacao,
 	Ping,
@@ -37,13 +41,25 @@ import * as bk from './backup.ts';
 import { pastas } from './caminhos.ts';
 import { lerConfig } from './config.ts';
 import { anotarBloqueio, anotarLiberacao, esquecerBloqueado, listarBloqueados } from './bloqueados.ts';
-import { avaliarPrivacidade, type PrivacidadeBruta } from './espioes.ts';
+import {
+	aceitarEspiao,
+	avaliarPrivacidade,
+	espioesAceitos,
+	paraAssinar,
+	semAceitos,
+	tirarEspiaoAceito,
+	type Assinatura,
+	type PrivacidadeBruta,
+} from './espioes.ts';
+import { criarPalavra } from './isca.ts';
 import { anotarEvento, apagarEventos, lerEventos, marcarEventos } from './eventos.ts';
-import { confiar, deixarDeConfiar, listarExcecoes, semConhecidos } from './excecoes.ts';
+import { codigoDoArquivo, confiar, deixarDeConfiar, listarExcecoes, semConhecidos } from './excecoes.ts';
 import { iniciar, noTrabalhador, rodar, script } from './executar.ts';
 import { criarFila } from './fila-atualizacao.ts';
-import { avaliarRegra, lerBloqueios } from './firewall.ts';
+import { avaliarRegra, nomeDoPrograma } from './firewall.ts';
+import { codigosDoPacote, scriptProprio } from './integridade.ts';
 import { Esperado, registrarErro, textoDoErro } from './log.ts';
+import { identificarLocal, lerBloqueios, lerDono, type AparelhosBrutos } from './origens.ts';
 import type { ProgramaBruto } from './programas.ts';
 import { motivoProtegido } from './protecao.ts';
 import type { Analises } from './relatorio.ts';
@@ -77,7 +93,14 @@ type FirewallBruto = {
 	perfis: { nome: string; ligado: boolean; registra: boolean; log: string }[];
 	outros: string[];
 };
-type RedeBruta = { roteador: string; adaptador: string; dns: string[]; blindado: boolean; conexoes: ConexaoBruta[] };
+type RedeBruta = {
+	cortes?: { regra: string; caminho: string }[];
+	roteador: string;
+	adaptador: string;
+	dns: string[];
+	blindado: boolean;
+	conexoes: ConexaoBruta[];
+};
 type RespostaAcao = { ok: boolean; erro: string | null };
 
 const idDe = (...partes: string[]) => createHash('sha1').update(partes.join('\0').toLowerCase()).digest('hex').slice(0, 16);
@@ -99,6 +122,12 @@ export function criarProtecao(ctx: ContextoProtecao) {
 	const ameacas = new Map<string, Ameaca>();
 	const regras = new Map<string, { chave: string; regra: RegraFirewall }>();
 	const naRede = new Map<string, string>();
+	const cortados = new Map<string, { caminho: string; regras: string[] }>();
+	const espioes = new Map<string, Espiao>();
+	let origens: OrigemBloqueada[] = [];
+	const donos = new Map<string, { dono: string; pais: string }>();
+	let identificadas = { chave: '', quando: 0, valor: [] as IdentidadeOrigem[] };
+	let isca: { palavra: string; desde: number } | null = null;
 	const atualizacoes = new Map<string, { item: Atualizacao; pacote?: string }>();
 	const medidas: MedidaRede[] = [];
 	let roteador: { ip: string; quando: number } | null = null;
@@ -219,10 +248,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		});
 
 	async function consultarArquivo(id: string) {
-		const caminho = pegar(id, ameacas).caminho;
-		const h = createHash('sha256');
-		for await (const parte of fs.createReadStream(caminho)) h.update(parte as Buffer);
-		await ctx.abrirSite(`https://www.virustotal.com/gui/file/${h.digest('hex')}`);
+		await ctx.abrirSite(`https://www.virustotal.com/gui/file/${await codigoDoArquivo(pegar(id, ameacas).caminho)}`);
 	}
 
 	// ---------- Firewall ----------
@@ -241,11 +267,12 @@ export function criarProtecao(ctx: ContextoProtecao) {
 			regras.set(id, { chave: nome, regra: { id, ...r } });
 		}
 		const perfis = lista(d.perfis);
+		origens = [];
 		const log = perfis.find((p) => p.registra)?.log;
 		let bloqueios: AnaliseFirewall['bloqueios'] = null;
 		if (log) {
 			try {
-				bloqueios = lerBloqueios(fs.readFileSync(log, 'utf8'));
+				bloqueios = origens = lerBloqueios(fs.readFileSync(log, 'utf8'));
 			} catch (erro) {
 				// Só administradores podem ler o log.
 				if (ctx.administrador) registrarErro('ler log do firewall', erro);
@@ -258,6 +285,61 @@ export function criarProtecao(ctx: ContextoProtecao) {
 			doWindows,
 			bloqueios,
 		};
+	}
+
+	/** De qual empresa é um endereço da internet, no cadastro público. */
+	async function donoDe(ip: string) {
+		const ja = donos.get(ip);
+		if (ja) return ja;
+		try {
+			const r = await fetch(`https://rdap.org/ip/${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(10_000) });
+			const d = lerDono(await r.json());
+			if (r.ok) donos.set(ip, d);
+			return d;
+		} catch {
+			// Sem internet ou sem cadastro: a lista só fica sem o dono.
+			return { dono: '', pais: '' };
+		}
+	}
+
+	async function identificarOrigens(): Promise<IdentidadeOrigem[]> {
+		if (!origens.length) return [];
+		// Mudar uma regra analisa o firewall de novo, e os aparelhos continuam os mesmos.
+		const chave = origens.map((o) => o.ip).join();
+		if (identificadas.chave === chave && Date.now() - identificadas.quando < 3 * 60_000) return identificadas.valor;
+		const locais = origens.filter((o) => o.local);
+		// Os que mais tentaram. O cadastro público limita quantas perguntas cada um faz.
+		const deFora = origens.filter((o) => !o.local).slice(0, 10);
+		const enderecos = locais.map((o) => o.invertido ?? o.ip);
+		const [b, fichas] = await Promise.all([
+			script<AparelhosBrutos>('aparelhos', { locais: enderecos, nomes: [...enderecos, ...deFora.map((o) => o.ip)] }),
+			Promise.all(deFora.map((o) => donoDe(o.ip))),
+		]);
+		const meus = Object.values(os.networkInterfaces()).flatMap((x) => (x ?? []).map((i) => i.address));
+		let tabela = '';
+		try {
+			tabela = fs.readFileSync(path.join(path.dirname(pastas.trabalhador), 'fabricantes.txt'), 'utf8');
+		} catch (erro) {
+			registrarErro('ler fabricantes', erro);
+		}
+		const valor = [
+			...locais.map((o) => identificarLocal(o, b, meus, tabela)),
+			...deFora.map((o, i): IdentidadeOrigem => ({
+				ip: o.ip,
+				papel: 'internet',
+				nomes: lista(b.nomes)
+					.filter((n) => n.ip === o.ip && n.nome !== o.ip)
+					.map((n) => n.nome),
+				mac: '',
+				macInventado: false,
+				fabricante: '',
+				modelo: '',
+				responde: false,
+				...fichas[i]!,
+			})),
+		];
+		identificadas = { chave, quando: Date.now(), valor };
+		return valor;
 	}
 
 	const firewall = (acoes: Record<string, unknown>[], nomes: string[], esperar = false) =>
@@ -360,6 +442,13 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		return detectarAtaque(lista((await script<RedeBruta>('rede')).conexoes), trafego);
 	}
 
+	const enderecoDoRoteador = async () => {
+		if (!roteador || Date.now() - roteador.quando > 10 * 60_000)
+			roteador = { ip: (await script<RedeBruta>('rede')).roteador, quando: Date.now() };
+		return roteador.ip;
+	};
+	const antivirus = async () => lista((await script<AmeacasBrutas>('ameacas', { arquivos: [noSistema('notepad.exe')] })).antivirus);
+
 	async function analisarRede(): Promise<AnaliseRede> {
 		ctx.avisar('Medindo a conexão');
 		const [d, trafego] = await Promise.all([script<RedeBruta>('rede'), medirTrafego()]);
@@ -367,6 +456,13 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		await medirRede();
 		const conexoes = lista(d.conexoes);
 		naRede.clear();
+		cortados.clear();
+		for (const { regra, caminho } of lista(d.cortes)) {
+			const id = idDe('corte', caminho);
+			const c = cortados.get(id) ?? { caminho, regras: [] };
+			c.regras.push(regra);
+			cortados.set(id, c);
+		}
 		return {
 			roteador: d.roteador,
 			adaptador: d.adaptador,
@@ -376,6 +472,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 				naRede.set(id, p.caminho);
 				return { id, ...p, doWindows: ehDoWindows(p.caminho) };
 			}),
+			cortados: [...cortados].map(([id, c]) => ({ id, programa: nomeDoPrograma(c.caminho), caminho: c.caminho })),
 			trafego,
 			ataque: detectarAtaque(conexoes, trafego),
 			blindado: d.blindado === true,
@@ -388,6 +485,54 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		if (!caminho || ehDoWindows(caminho)) throw new Error('É um programa do Windows. Cortar a internet dele pode deixar o PC sem rede.');
 		return firewall([{ acao: 'bloquearPrograma', caminho }], [path.win32.basename(caminho)]);
 	}
+
+	/** Desfaz o corte. As outras regras do programa, que o app não criou, continuam como estão. */
+	async function voltarInternet(id: string) {
+		const { caminho, regras: nomes } = pegar(id, cortados);
+		return firewall([{ acao: 'liberarPrograma', nomes }], [path.win32.basename(caminho)]);
+	}
+
+	/** Regras de outros programas saem com backup, para voltarem iguais se fizerem falta. */
+	const apagarRegras = (alvos: { chave: string; regra: RegraFirewall }[]) =>
+		ctx.exclusivo('exclusão de regras', ['firewall'], async () => {
+			exigirAdmin();
+			const r = vazio();
+			const doApp = alvos.filter((a) => a.regra.doApp);
+			const outras = alvos.filter((a) => !a.regra.doApp);
+			const contar = (resposta: RespostaAcao | undefined, nome: string) => {
+				if (resposta?.ok) r.feitos++;
+				else r.avisos.push(`${nome}: ${resposta?.erro ?? 'Sem resposta'}`);
+				return resposta?.ok === true;
+			};
+			if (doApp.length) {
+				const respostas = lista(
+					await script<RespostaAcao[]>(
+						'firewall-aplicar',
+						doApp.map((a) => ({ acao: 'apagar', nome: a.chave })),
+					),
+				);
+				doApp.forEach((a, i) => contar(respostas[i], a.regra.nome));
+			}
+			if (outras.length) {
+				const backup = bk.criarBackup(
+					'registro',
+					`Firewall: ${outras.map((a) => a.regra.nome).join(', ')}`.slice(0, 120),
+					lerConfig().diasBackup,
+				);
+				const respostas = lista(
+					await script<(RespostaAcao & { dados: unknown })[]>('registro-aplicar', {
+						acao: 'remover',
+						itens: outras.map((a) => ({ tipo: 'firewall', chave: a.chave, nome: a.regra.nome, forcar: true })),
+					}),
+				);
+				outras.forEach((a, i) => {
+					if (contar(respostas[i], a.regra.nome))
+						bk.anotar(backup, { tipo: 'registro', origem: `${a.regra.nome} (${a.regra.programa})`, dados: respostas[i]!.dados });
+				});
+				r.backupId = bk.descartarSeVazio(backup);
+			}
+			return r;
+		});
 
 	// ---------- Atualizações ----------
 
@@ -536,7 +681,67 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		return lerOrigem((await rodar(winget(), ['show', ...comPacote(pacote)])).saida);
 	}
 
-	const analisarPrivacidade = async (): Promise<AnalisePrivacidade> => avaliarPrivacidade(await script<PrivacidadeBruta>('privacidade'));
+	/** A procura completa olha dentro dos programas abertos e demora mais, então a vigia usa a curta. */
+	async function analisarPrivacidade(completo = false): Promise<AnalisePrivacidade> {
+		const bruto = await script<PrivacidadeBruta>('privacidade', { completo });
+		const codigos = codigosDoPacote();
+		bruto.scripts = lista(bruto.scripts).map((s) => ({ ...s, proprio: scriptProprio(s.caminho, codigos, pastas.scripts) }));
+		const caminhos = paraAssinar(bruto);
+		const assinados = caminhos.length
+			? lista(await script<{ caminho: string; assinatura: Assinatura | null }[]>('privacidade', { assinaturas: caminhos }))
+			: [];
+		const a = avaliarPrivacidade(bruto, new Map(assinados.map((d) => [d.caminho.toLowerCase(), d.assinatura])));
+		const itens = await semAceitos(a.itens);
+		if (completo) {
+			espioes.clear();
+			for (const i of itens) espioes.set(i.id, i);
+		}
+		return { ...a, itens, aceitos: espioesAceitos() };
+	}
+
+	const buscar = (termo: string) => ctx.abrirSite(`https://www.google.com/search?q=${encodeURIComponent(termo)}`);
+	async function pesquisarEspiao(id: string, onde: 'busca' | 'virustotal') {
+		const e = pegar(id, espioes);
+		if (onde === 'virustotal') {
+			if (!e.caminho) throw new Esperado('Este item não tem um arquivo para conferir');
+			const codigo = await codigoDoArquivo(e.caminho).catch(() => '');
+			if (!codigo)
+				throw new Esperado('O app não consegue ler esse arquivo. Ele pode ter saído do lugar ou estar protegido pelo antivírus.');
+			return ctx.abrirSite(`https://www.virustotal.com/gui/file/${codigo}`);
+		}
+		// Só o nome vai na busca. O caminho teria o nome da pessoa.
+		return buscar(`${path.win32.basename(e.caminho) || e.nome} ${e.assinante} é seguro Windows`.replace(/\s+/g, ' '));
+	}
+
+	async function conferirIsca() {
+		if (!isca) throw new Esperado('Comece o teste de novo');
+		const { palavra, desde } = isca;
+		isca = null;
+		// Alguns só gravam de tempos em tempos.
+		await esperar(6000);
+		const casa = pastas.casa;
+		return noTrabalhador(
+			{
+				tipo: 'isca',
+				palavra,
+				desde,
+				pastas: [
+					...new Set([
+						pastas.local,
+						pastas.roaming,
+						pastas.localLow,
+						pastas.programData,
+						pastas.documentos,
+						path.join(casa, 'Desktop'),
+						path.join(casa, 'Downloads'),
+						path.join(path.dirname(casa), 'Public'),
+					]),
+				].filter(Boolean),
+				fora: [pastas.dados],
+			},
+			ctx.avisar,
+		);
+	}
 
 	const op = {
 		analisarAmeacas: async () => (ctx.analises.ameacas = await analisarAmeacas()),
@@ -548,11 +753,11 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		},
 		consultarArquivo,
 		analisarFirewall,
-		confiarEmArquivos: async (ids: string[]) => {
+		confiarEmArquivos: async (ids: string[], nota: string) => {
 			const r = vazio();
 			for (const a of ids.map((id) => pegar(id, ameacas))) {
 				try {
-					await confiar(a);
+					await confiar(a, String(nota ?? ''));
 					r.feitos++;
 				} catch (erro) {
 					r.avisos.push(`${a.nome}: ${textoDoErro(erro)}`);
@@ -562,10 +767,19 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		},
 		excecoes: async () => listarExcecoes(),
 		tirarExcecao: async (caminho: string) => deixarDeConfiar(String(caminho)),
-		analisarPrivacidade,
+		analisarPrivacidade: () => analisarPrivacidade(true),
+		aceitarEspiao: async (id: string, nota: string) => aceitarEspiao(pegar(id, espioes), String(nota ?? '')),
+		tirarEspiaoAceito: async (id: string) => tirarEspiaoAceito(String(id)),
+		pesquisarEspiao,
+		comecarIsca: async () => {
+			isca = { palavra: criarPalavra(), desde: Date.now() - 1000 };
+			return isca.palavra;
+		},
+		conferirIsca,
 		abrirPrivacidade: (sensor: 'camera' | 'microfone') =>
 			ctx.abrirSite(sensor === 'camera' ? 'ms-settings:privacy-webcam' : 'ms-settings:privacy-microphone'),
 		bloqueados: async () => listarBloqueados(),
+		identificarOrigens,
 		liberarIp,
 		esquecerBloqueado: async (ip: string) => esquecerBloqueado(String(ip)),
 		mudarPerfil: async (perfil: string, ligar: boolean) => {
@@ -578,11 +792,13 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		mudarRegras: async (ids: string[], acao: AcaoRegra) => {
 			if (!Object.hasOwn(NOME_DA_ACAO, acao)) throw new Error('Ação desconhecida');
 			const alvos = ids.map((id) => pegar(id, regras));
-			if (acao === 'apagar' && alvos.some((a) => !a.regra.doApp)) throw new Error('Só as regras criadas pelo app podem ser apagadas');
-			const r = await firewall(
-				alvos.map((a) => ({ acao, nome: a.chave })),
-				alvos.map((a) => a.regra.nome),
-			);
+			const r =
+				acao === 'apagar'
+					? await apagarRegras(alvos)
+					: await firewall(
+							alvos.map((a) => ({ acao, nome: a.chave })),
+							alvos.map((a) => a.regra.nome),
+						);
 			if (r.feitos)
 				anotarEvento({
 					tipo: 'app',
@@ -602,6 +818,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		analisarRede,
 		medirRede,
 		cortarInternet,
+		voltarInternet,
 		blindar: async (ligar: boolean) => {
 			const r = await firewall([{ acao: 'blindar', ligar: ligar === true }], ['Blindagem']);
 			if (r.feitos)
@@ -667,7 +884,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		},
 	} satisfies Partial<Api>;
 
-	return { op, avaliarArquivos, procurarAtaque, bloquearIp, liberarTemporarios, analisarPrivacidade };
+	return { op, avaliarArquivos, procurarAtaque, bloquearIp, liberarTemporarios, analisarPrivacidade, enderecoDoRoteador, antivirus };
 }
 
 export type Protecao = ReturnType<typeof criarProtecao>;

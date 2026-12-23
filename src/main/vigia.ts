@@ -48,6 +48,9 @@ export interface Ferramentas {
 	analisarAtualizacoes(): Promise<AnaliseAtualizacoes>;
 	analisarPrivacidade?(): Promise<AnalisePrivacidade>;
 	procurarVazamentos?(): Promise<{ titulo: string; detalhe: string; alvo: string }[]>;
+	/** Estes dois avisam sozinhos, pelo `contar` que recebem. */
+	vigiarArquivos?(): Promise<void>;
+	vigiarAparelhos?(): Promise<void>;
 	/** Lembrete de conferir o driver da placa de vídeo, ou null. */
 	avisoPlaca?(): Promise<AvisoPlaca | null>;
 	anotar(e: NovoEvento): Evento | void;
@@ -62,6 +65,8 @@ const HORA = 60 * MIN;
 export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, number>> = {
 	economico: {
 		espioes: 30 * MIN,
+		integridade: 24 * HORA,
+		aparelhos: 3 * HORA,
 		vazamentos: 7 * 24 * HORA,
 		defesas: 30 * MIN,
 		programas: 60 * MIN,
@@ -71,6 +76,8 @@ export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, 
 	},
 	normal: {
 		espioes: 10 * MIN,
+		integridade: 24 * HORA,
+		aparelhos: 60 * MIN,
 		vazamentos: 7 * 24 * HORA,
 		defesas: 10 * MIN,
 		programas: 20 * MIN,
@@ -80,6 +87,8 @@ export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, 
 	},
 	continuo: {
 		espioes: 2 * MIN,
+		integridade: 6 * HORA,
+		aparelhos: 15 * MIN,
 		vazamentos: 3 * 24 * HORA,
 		defesas: 2 * MIN,
 		programas: 5 * MIN,
@@ -214,7 +223,7 @@ export function criarVigia(f: Ferramentas) {
 					chave: i.id,
 					gravidade: i.nivel,
 					titulo: `${TIPO_ESPIAO[i.tipo]}: ${i.nome}`,
-					detalhe: i.texto,
+					detalhe: i.certeza === 'suspeita' ? `Suspeita, vale pesquisar. ${i.texto}` : i.texto,
 					alvo: i.nome,
 				})),
 				...usos.map((u) => ({
@@ -239,6 +248,14 @@ export function criarVigia(f: Ferramentas) {
 
 		async vazamentos() {
 			for (const v of (await f.procurarVazamentos?.()) ?? []) contar({ tipo: 'vazamento', gravidade: 'atencao', ...v });
+		},
+
+		async integridade() {
+			await f.vigiarArquivos?.();
+		},
+
+		async aparelhos() {
+			await f.vigiarAparelhos?.();
 		},
 
 		async rede() {
@@ -304,7 +321,7 @@ export function criarVigia(f: Ferramentas) {
 				contar({
 					tipo: 'atualizacao',
 					gravidade: 'atencao',
-					titulo: plural(n, 'atualização importante', 'atualizações importantes'),
+					titulo: `Windows e programas: ${plural(n, 'atualização importante', 'atualizações importantes')}`,
 					detalhe: itens
 						.filter((i) => i.importante)
 						.slice(0, 5)
@@ -401,6 +418,8 @@ export function criarVigia(f: Ferramentas) {
 	}
 
 	return {
+		/** Anota e notifica, com o mesmo limite de uma vez por hora. */
+		contar,
 		ajustar,
 		rodada,
 		arquivoNovo,

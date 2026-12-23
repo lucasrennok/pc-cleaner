@@ -42,6 +42,8 @@ export function criarHardwareFalso(): Pick<
 						{ nome: 'Placa de vídeo', porcento: Math.round(vento), rpm: Math.round(vento * 44) },
 					],
 					controle: 'clevo',
+					ajuste: 'percentual',
+					pc: { fabricante: 'Exemplo', modelo: 'Notebook X15', notebook: true, clevo: true },
 					fontes: { nvidia: 'ok', dchu: 'ok', wmi: 'ausente', afterburner: 'ausente' },
 					naTomada: true,
 					erro: null,

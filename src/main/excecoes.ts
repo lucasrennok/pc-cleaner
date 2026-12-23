@@ -17,7 +17,9 @@ const ehExcecao = (x: unknown): x is Excecao => {
 		typeof e.quando === 'number'
 	);
 };
-const guarda = guardado('excecoes.json', (b): Excecao[] => (Array.isArray(b) ? b.filter(ehExcecao) : []));
+const guarda = guardado('excecoes.json', (b): Excecao[] =>
+	Array.isArray(b) ? b.filter(ehExcecao).map((e) => ({ ...e, nota: typeof e.nota === 'string' ? e.nota : '' })) : [],
+);
 
 export async function codigoDoArquivo(caminho: string): Promise<string> {
 	const h = createHash('sha256');
@@ -28,8 +30,14 @@ export async function codigoDoArquivo(caminho: string): Promise<string> {
 export const listarExcecoes = () => guarda.ler();
 const mesmo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-export async function confiar(a: Pick<Ameaca, 'caminho' | 'motivos'>) {
-	const nova: Excecao = { caminho: a.caminho, codigo: await codigoDoArquivo(a.caminho), motivos: a.motivos, quando: Date.now() };
+export async function confiar(a: Pick<Ameaca, 'caminho' | 'motivos'>, nota = '') {
+	const nova: Excecao = {
+		caminho: a.caminho,
+		codigo: await codigoDoArquivo(a.caminho),
+		motivos: a.motivos,
+		quando: Date.now(),
+		nota: nota.trim().slice(0, 500),
+	};
 	guarda.gravar([...guarda.ler().filter((x) => !mesmo(x.caminho, a.caminho)), nova]);
 }
 

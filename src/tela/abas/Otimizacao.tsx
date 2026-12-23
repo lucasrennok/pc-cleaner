@@ -1,10 +1,11 @@
-import { Download, ExternalLink, Gamepad2, Info, TriangleAlert } from 'lucide-react';
+import { Download, ExternalLink, Gamepad2, Info, TriangleAlert, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { tamanho } from '../../compartilhado/formato.ts';
-import type { AcaoPrograma, Ajuste, EstadoJogo, ProgramaPesado } from '../../compartilhado/tipos.ts';
+import type { AcaoPrograma, Ajuste, Dica, EstadoJogo, PlanoDeEnergia, ProgramaPesado } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
-import { Cabecalho, Campo, Conteudo, Dialogo, Etiqueta, PedirAdmin, useOrdem } from '../componentes.tsx';
+import { Cabecalho, Campo, Conteudo, Dialogo, Etiqueta, PedirAdmin, Secao, useOrdem } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
+import { MedidorDeFps, PlacaPorJogo } from './Fps.tsx';
 
 const hora = (ms: number) => new Date(ms).toLocaleTimeString('pt-BR', { timeStyle: 'short' });
 const PRAZOS: [number, string][] = [
@@ -131,8 +132,7 @@ function Programas({ itens }: { itens: ProgramaPesado[] }) {
 			(e: Error) => avisar({ tipo: 'erro', titulo: e.message, linhas: [] }),
 		);
 	return (
-		<>
-			<h2 className="solto">Quem está pesando agora</h2>
+		<Secao titulo="Quem está pesando agora" conta={itens.length}>
 			<p className="fraco">Medido por 3 segundos. Para um programa não abrir mais com o Windows, use a aba Inicialização.</p>
 			<table>
 				<thead>
@@ -195,7 +195,69 @@ function Programas({ itens }: { itens: ProgramaPesado[] }) {
 					<p>Salve o que estiver fazendo nele antes. Se ele perguntar algo, o app não força e ele continua aberto.</p>
 				</Dialogo>
 			)}
-		</>
+		</Secao>
+	);
+}
+
+function Energia({ e, ajuste }: { e: PlanoDeEnergia; ajuste: Ajuste | undefined }) {
+	const { mudar, mudando, analisar } = useLoja();
+	return (
+		<Secao titulo="Plano de energia">
+			<div className="linha">
+				<Zap size={18} className={e.recomendado ? 'texto-atencao' : 'fraco'} aria-hidden />
+				<div className="linha-texto">
+					<strong>
+						Em uso agora: {e.atual}
+						{e.deslizante && `, com o controle do Windows em ${e.deslizante}`}
+					</strong>
+					{e.recomendado && <p>Recomendado para jogar: {e.recomendado}</p>}
+					<p>{e.texto}</p>
+					{!e.naTomada && <p className="texto-atencao">O PC está na bateria. O plano rápido só faz diferença de verdade na tomada.</p>}
+				</div>
+				{e.mudar && ajuste && (
+					<>
+						<label className="opcao-curta">
+							<input
+								type="checkbox"
+								checked={ajuste.noJogo}
+								onChange={(x) => void api.ajusteNoJogo('energia', x.target.checked).then(() => analisar('otimizacao'))}
+							/>
+							Só no modo jogo
+						</label>
+						<button
+							className="botao"
+							disabled={!!mudando}
+							onClick={() =>
+								void mudar(
+									'Mudando o plano de energia',
+									() => api.mudarAjuste('energia', 'aplicar'),
+									() => `Plano ${e.recomendado} em uso`,
+									'otimizacao',
+								)
+							}
+						>
+							Usar agora
+						</button>
+					</>
+				)}
+				{ajuste?.mudado && (
+					<button
+						className="botao"
+						disabled={!!mudando}
+						onClick={() =>
+							void mudar(
+								'Mudando o plano de energia',
+								() => api.mudarAjuste('energia', 'voltar'),
+								() => 'Voltou ao plano de antes',
+								'otimizacao',
+							)
+						}
+					>
+						Voltar como era
+					</button>
+				)}
+			</div>
+		</Secao>
 	);
 }
 
@@ -204,14 +266,14 @@ function Ajustes({ itens }: { itens: Ajuste[] }) {
 	const [fazendo, setFazendo] = useState<{ a: Ajuste; acao: 'aplicar' | 'voltar' } | null>(null);
 	const pode = (a: Ajuste) => !a.precisaAdmin || estado.administrador || estado.demonstracao;
 	return (
-		<>
-			<h2 className="solto">Ajustes do Windows</h2>
+		<Secao titulo="Ajustes do Windows" conta={itens.length}>
 			<PedirAdmin quando={itens.some((a) => a.precisaAdmin) && !estado.demonstracao} />
 			{itens.map((a) => (
 				<div key={a.id} className="linha">
 					<div className="linha-texto">
-						<strong>{a.nome}</strong>
+						<strong>{a.nome}</strong> {a.ganhoPequeno && <Etiqueta tom="calmo">Ganho pequeno</Etiqueta>}
 						<p>{a.explicacao}</p>
+						{a.alerta && !a.pronto && <p className="texto-atencao">{a.alerta}</p>}
 					</div>
 					{a.pronto && <Etiqueta tom="certo">{a.mudado ? 'Mudado pelo app' : 'Já está assim'}</Etiqueta>}
 					{a.podeNoJogo && (!a.pronto || a.noJogo) && (
@@ -253,11 +315,12 @@ function Ajustes({ itens }: { itens: Ajuste[] }) {
 					}
 				>
 					<p>{fazendo.a.explicacao}</p>
+					{fazendo.acao === 'aplicar' && fazendo.a.alerta && <p className="texto-perigo">{fazendo.a.alerta}</p>}
 					{fazendo.acao === 'aplicar' && <p>O app guarda como estava antes. Você pode voltar por aqui quando quiser.</p>}
 					{fazendo.a.reiniciar && <p>Só vale depois de reiniciar o PC.</p>}
 				</Dialogo>
 			)}
-		</>
+		</Secao>
 	);
 }
 
@@ -290,9 +353,8 @@ function Drivers() {
 		setVerificando(false);
 	};
 	return (
-		<>
-			<div className="filtros solto">
-				<h2>Drivers e DLLs</h2>
+		<Secao titulo="Drivers e DLLs">
+			<div className="filtros">
 				<button className="botao" disabled={ocupado} onClick={() => void analisar('drivers')}>
 					{ocupado ? 'Procurando' : d ? 'Procurar de novo' : 'Procurar problemas'}
 				</button>
@@ -437,7 +499,23 @@ function Drivers() {
 					</p>
 				</Dialogo>
 			)}
-		</>
+		</Secao>
+	);
+}
+
+function Dicas({ titulo, itens }: { titulo: string; itens: Dica[] }) {
+	return (
+		<Secao titulo={titulo} conta={itens.length}>
+			{itens.map((x) => (
+				<div key={x.nome} className="linha">
+					{x.tom === 'atencao' ? <TriangleAlert size={18} className="texto-atencao" /> : <Info size={18} className="fraco" />}
+					<div className="linha-texto">
+						<strong>{x.nome}</strong>
+						<p>{x.texto}</p>
+					</div>
+				</div>
+			))}
+		</Secao>
 	);
 }
 
@@ -449,24 +527,19 @@ export function Otimizacao() {
 			<Cabecalho
 				titulo="Otimização"
 				texto="Deixa o PC livre para o jogo. Tudo o que o app muda aqui pode voltar como era."
-				chaves={['otimizacao']}
+				chaves={['otimizacao', 'placas']}
 			/>
 			<ModoJogo />
+			<MedidorDeFps />
 			<Conteudo chave="otimizacao" dados={d && [d]} vazio="">
 				{d && (
 					<>
-						{d.dicas.length > 0 && <h2 className="solto">O que mais faz diferença neste PC</h2>}
-						{d.dicas.map((x) => (
-							<div key={x.nome} className="linha">
-								{x.tom === 'atencao' ? <TriangleAlert size={18} className="texto-atencao" /> : <Info size={18} className="fraco" />}
-								<div className="linha-texto">
-									<strong>{x.nome}</strong>
-									<p>{x.texto}</p>
-								</div>
-							</div>
-						))}
+						{d.energia && <Energia e={d.energia} ajuste={d.ajustes.find((a) => a.id === 'energia')} />}
+						<PlacaPorJogo />
+						{d.estabilidade.length > 0 && <Dicas titulo="O que pode travar ou fechar seus jogos" itens={d.estabilidade} />}
+						{d.dicas.length > 0 && <Dicas titulo="O que mais faz diferença neste PC" itens={d.dicas} />}
 						<Programas itens={d.programas} />
-						<Ajustes itens={d.ajustes} />
+						<Ajustes itens={d.ajustes.filter((a) => a.id !== 'energia' || !d.energia)} />
 					</>
 				)}
 			</Conteudo>

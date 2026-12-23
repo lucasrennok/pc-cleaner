@@ -43,6 +43,9 @@ type InicializacaoBruta = {
 	nome: string;
 	caminho: string;
 	chave: string | null;
+	/** Onde e com que nome o Gerenciador de Tarefas guarda se o item vale. */
+	aprovacao: string | null;
+	registro: string;
 	atalho: string | null;
 	existe: boolean;
 	ativo: boolean;
@@ -315,7 +318,35 @@ export function criarOperacoes(ctx: Contexto) {
 				.sort((a, b) => Number(a.existe) - Number(b.existe) || a.nome.localeCompare(b.nome)));
 		},
 
-		desativarInicializacao: (ids: string[]) =>
+		mudarInicializacao: (ids: string[], ativar: boolean) =>
+			exclusivo('inicialização', ['registro'], async () => {
+				const itens = escolhidos(ids, inicializacao);
+				if (!ativar && itens.some((x) => x.item.risco === 'protegido') && !lerConfig().mostrarProtegidos)
+					throw new Error('Há um item protegido na lista');
+				const r: Resultado = { feitos: 0, bytes: 0, avisos: [], backupId: null };
+				const podem = itens.filter((i) => {
+					const motivo =
+						i.resto || !i.aprovacao
+							? 'É só uma sobra, não abre nada'
+							: i.item.precisaAdmin && !ctx.administrador
+								? 'Precisa abrir como administrador'
+								: '';
+					if (motivo) r.avisos.push(`${i.nome}: ${motivo}`);
+					return !motivo;
+				});
+				if (!podem.length) return r;
+				const respostas = await script<RespostaRegistro[]>('registro-aplicar', {
+					acao: 'alternar',
+					itens: podem.map((i) => ({ chave: i.aprovacao, nome: i.registro, ativar: ativar === true })),
+				});
+				podem.forEach((i, n) => {
+					if (respostas[n]?.ok) r.feitos++;
+					else r.avisos.push(`${i.nome}: ${respostas[n]?.erro ?? 'Sem resposta'}`);
+				});
+				return r;
+			}),
+
+		removerInicializacao: (ids: string[]) =>
 			exclusivo('inicialização', ['registro'], async () => {
 				const itens = escolhidos(ids, inicializacao);
 				if (itens.some((x) => x.item.risco === 'protegido') && !lerConfig().mostrarProtegidos)
@@ -338,7 +369,7 @@ export function criarOperacoes(ctx: Contexto) {
 						r.feitos++;
 					} catch (erro) {
 						r.avisos.push(`${i.nome}: ${textoDoErro(erro)}`);
-						registrarErro(`desativar ${i.nome}`, erro);
+						registrarErro(`remover da inicialização ${i.nome}`, erro);
 					}
 				}
 				r.backupId = bk.descartarSeVazio(backup);

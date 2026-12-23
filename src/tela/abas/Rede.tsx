@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { plural, tamanho } from '../../compartilhado/formato.ts';
 import type { MedidaRede, ProgramaNaRede } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
-import { Cabecalho, Conteudo, Dialogo, PedirAdmin, useOrdem } from '../componentes.tsx';
+import { Cabecalho, Conteudo, Dialogo, PedirAdmin, Secao, useOrdem } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
+import { Aparelhos } from './Aparelhos.tsx';
 
 const hora = (ms: number) => new Date(ms).toLocaleTimeString('pt-BR', { timeStyle: 'short' });
 const ms = (v: number | null | undefined) => (v === null || v === undefined ? 'Sem resposta' : `${v} ms`);
@@ -91,7 +92,11 @@ export function Rede() {
 
 	return (
 		<>
-			<Cabecalho titulo="Rede" texto="Mede a conexão, mostra quem está usando a internet e procura sinais de ataque." chaves={['rede']}>
+			<Cabecalho
+				titulo="Rede"
+				texto="Mede a conexão, mostra quem está usando a internet, quais aparelhos estão na sua rede e procura sinais de ataque."
+				chaves={['rede']}
+			>
 				{d && (
 					<button className="botao" aria-pressed={acompanhando} onClick={() => setAcompanhando(!acompanhando)}>
 						<Activity size={16} />
@@ -185,52 +190,81 @@ export function Rede() {
 							peça ajuda ao provedor.
 						</p>
 
-						<h2 className="solto">Quem está usando a internet</h2>
-						<table>
-							<thead>
-								<tr>
-									{o.th('nome', 'Programa')}
-									{o.th('conexoes', 'Conexões', true)}
-									{o.th('portas', 'Aceita conexões nas portas')}
-									<th />
-								</tr>
-							</thead>
-							<tbody>
-								{o.lista.map((p) => (
-									<tr key={p.id}>
-										<td>
-											<strong>{p.programa}</strong>
-											<p className="caminho" title={p.remotos.join('\n')}>
-												{p.caminho || 'Sistema'}
-											</p>
-										</td>
-										<td className="numero">{p.conexoes}</td>
-										<td>
-											{p.escutando.length ? (
-												`${p.escutando.slice(0, 6).join(', ')}${p.escutando.length > 6 ? ` e mais ${p.escutando.length - 6}` : ''}`
-											) : (
-												<span className="fraco">Nenhuma</span>
-											)}
-										</td>
-										<td className="direita">
-											{p.caminho && !p.doWindows && (
-												<button
-													className="botao"
-													disabled={!admin || !!mudando}
-													title={admin ? undefined : 'Precisa do app aberto como administrador'}
-													onClick={() => setCortando(p)}
-												>
-													Cortar internet
-												</button>
-											)}
-										</td>
-									</tr>
+						{d.cortados.length > 0 && (
+							<Secao titulo="Sem internet por sua escolha" conta={d.cortados.length}>
+								{d.cortados.map((c) => (
+									<div key={c.id} className="linha">
+										<div className="linha-texto">
+											<strong>{c.programa}</strong>
+											<p className="caminho">{c.caminho}</p>
+										</div>
+										<button
+											className="botao"
+											disabled={!admin || !!mudando}
+											onClick={() =>
+												void mudar(
+													'Mudando o firewall',
+													() => api.voltarInternet(c.id),
+													() => `${c.programa} voltou a ter internet`,
+													'rede',
+												)
+											}
+										>
+											Voltar internet
+										</button>
+									</div>
 								))}
-							</tbody>
-						</table>
+							</Secao>
+						)}
+
+						<Secao titulo="Quem está usando a internet" conta={o.lista.length}>
+							<table>
+								<thead>
+									<tr>
+										{o.th('nome', 'Programa')}
+										{o.th('conexoes', 'Conexões', true)}
+										{o.th('portas', 'Aceita conexões nas portas')}
+										<th />
+									</tr>
+								</thead>
+								<tbody>
+									{o.lista.map((p) => (
+										<tr key={p.id}>
+											<td>
+												<strong>{p.programa}</strong>
+												<p className="caminho" title={p.remotos.join('\n')}>
+													{p.caminho || 'Sistema'}
+												</p>
+											</td>
+											<td className="numero">{p.conexoes}</td>
+											<td>
+												{p.escutando.length ? (
+													`${p.escutando.slice(0, 6).join(', ')}${p.escutando.length > 6 ? ` e mais ${p.escutando.length - 6}` : ''}`
+												) : (
+													<span className="fraco">Nenhuma</span>
+												)}
+											</td>
+											<td className="direita">
+												{p.caminho && !p.doWindows && (
+													<button
+														className="botao"
+														disabled={!admin || !!mudando}
+														title={admin ? undefined : 'Precisa do app aberto como administrador'}
+														onClick={() => setCortando(p)}
+													>
+														Cortar internet
+													</button>
+												)}
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</Secao>
 					</>
 				)}
 			</Conteudo>
+			<Aparelhos />
 			{cortando && (
 				<Dialogo
 					titulo={`Cortar a internet de ${cortando.programa}?`}
@@ -241,14 +275,11 @@ export function Rede() {
 							'Mudando o firewall',
 							() => api.cortarInternet(cortando.id),
 							() => `${cortando.programa} está sem internet`,
-							'firewall',
+							'rede',
 						)
 					}
 				>
-					<p>
-						Ele continua funcionando, mas não consegue se conectar. Para liberar, apague a regra "PC Cleaner: {cortando.programa} sem
-						internet" na aba Firewall.
-					</p>
+					<p>Ele continua funcionando, mas não consegue se conectar. Para desfazer, use Voltar internet, que aparece nesta aba.</p>
 				</Dialogo>
 			)}
 		</>

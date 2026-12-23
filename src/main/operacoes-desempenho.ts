@@ -15,6 +15,7 @@ import type {
 	SiteOficial,
 } from '../compartilhado/tipos.ts';
 import {
+	avaliarEnergia,
 	DEFINICOES,
 	definicao,
 	estaPronto,
@@ -29,19 +30,24 @@ import {
 import { avisoDaPlaca, guardaAviso, responder } from './aviso-placa.ts';
 import { pastas } from './caminhos.ts';
 import { conversar, type Conversa } from './conversa.ts';
+import { avisoDeSobreposicao, avisosDeEstabilidade, type EstabilidadeBruta } from './estabilidade.ts';
 import { avaliarDrivers, componentesFaltando, PACOTES, SITES, type DriversBrutos } from './drivers.ts';
 import { noTrabalhador, rodar, script } from './executar.ts';
 import { dicasDoHardware, montarFicha, type HardwareBruto } from './ficha.ts';
 import { guardado, objeto } from './guardar.ts';
 import { candidatos, MINIMO_GUIA } from './guias.ts';
-import { agruparProcessos, ehJogo, motivoIntocavel, type ProcessoBruto } from './jogos.ts';
+import { agruparProcessos, ehJogo, motivoIntocavel, nomeDoJogo, type ProcessoBruto } from './jogos.ts';
 import { registrarErro, registrarInfo, textoDoErro } from './log.ts';
+import { criarMedidor } from './medidor.ts';
 import { criarModoJogo, type Frente, type RespostaProgramas } from './modo-jogo.ts';
+import { criarPlacaJogo } from './placa-jogo.ts';
 import { problemasDoPc, type ExtraDoPc } from './problemas.ts';
 import type { Analises } from './relatorio.ts';
 import type { Exclusivo } from './travas.ts';
 
 export interface ContextoDesempenho {
+	/** Abre a janela para a pessoa escolher um programa. */
+	escolherPrograma(): Promise<string | null>;
 	administrador: boolean;
 	config(): Config;
 	avisar(texto: string): void;
@@ -65,7 +71,14 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 
 	const lerWindows = async (): Promise<EstadoWindows> => {
 		const e = await script<EstadoWindows>('ajustes', { acao: 'ler', ...paraLer });
-		return { ...e, valores: lista(e.valores), servicos: lista(e.servicos), planos: lista(e.planos) };
+		return {
+			...e,
+			valores: lista(e.valores),
+			servicos: lista(e.servicos),
+			planos: lista(e.planos),
+			nomes: lista(e.nomes),
+			recursos: lista(e.recursos),
+		};
 	};
 	const aplicar = async (ops: Op[]) => lista(await script<{ ok: boolean; erro: string | null }[]>('ajustes', { acao: 'aplicar', ops }));
 	const programas = async (acao: string, caminhos: string[]) =>
@@ -112,6 +125,71 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 		},
 		notificar: ctx.notificar,
 		anotar: ctx.anotar,
+		abriu: async (j) => {
+			if (await placas.abriu(j))
+				ctx.anotar({
+					tipo: 'jogo',
+					gravidade: 'info',
+					titulo: `${j.nome} vai usar a placa dedicada`,
+					detalhe: 'Vale a partir da próxima vez que ele abrir. Para mudar, use a aba Otimização.',
+				});
+			avisarSobreposicao((await script<EstabilidadeBruta>('estabilidade', { soAbertos: true })).abertos);
+		},
+	});
+
+	let avisadoDe = '';
+	/** Só nas notificações do app, porque um aviso do Windows cairia por cima do jogo. Uma vez por dia para o mesmo grupo. */
+	function avisarSobreposicao(abertos: string[]) {
+		const a = avisoDeSobreposicao(lista(abertos));
+		const marca = a && `${new Date().toDateString()} ${a.titulo}`;
+		if (!a || marca === avisadoDe) return;
+		avisadoDe = marca!;
+		ctx.anotar({ tipo: 'jogo', gravidade: 'atencao', alvo: a.titulo, ...a });
+	}
+
+	const placas = criarPlacaJogo({
+		ler: async () => {
+			const r = await script<{ placas: string[]; escolhas: { caminho: string; valor: string }[] }>('placa-jogo', { acao: 'ler' });
+			return { placas: lista(r.placas), escolhas: lista(r.escolhas) };
+		},
+		gravar: async (caminho, valor) => {
+			const r = await script<{ ok: boolean; erro: string | null }>('placa-jogo', { acao: 'gravar', caminho, valor });
+			if (!r.ok) throw new Error(r.erro ?? 'O Windows não aceitou a mudança');
+		},
+		marcados: () => jogo.preferencias().jogos,
+		sempre: () => ctx.config().placaForteSempre,
+		escolherJogo: ctx.escolherPrograma,
+		existe: (c) => fs.existsSync(c),
+	});
+
+	const medidor = criarMedidor({
+		administrador: ctx.administrador,
+		ligado: () => ctx.config().medidorFps,
+		modoJogo: () => jogo.estado().ligado,
+		abertos: async () => {
+			const jogos = jogo.preferencias().jogos;
+			const vistos = new Map<string, { caminho: string; nome: string; peso: number }>();
+			for (const p of lista(await script<ProcessoBruto[]>('uso'))) {
+				const sim = ehJogo(p.caminho, jogos);
+				if (!p.caminho || (!sim && motivoIntocavel(p.caminho))) continue;
+				const k = p.caminho.toLowerCase();
+				const antes = vistos.get(k)?.peso ?? (sim ? 1e6 : 0);
+				vistos.set(k, {
+					caminho: p.caminho,
+					nome: sim ? nomeDoJogo(p.caminho) : p.descricao.trim() || p.nome,
+					peso: antes + p.memoria / 1024 ** 3 + p.cpu,
+				});
+			}
+			return [...vistos.values()].sort((a, b) => b.peso - a.peso).slice(0, 25);
+		},
+		baixar: async (url) => {
+			const r = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+			if (!r.ok) throw new Error(`O GitHub respondeu ${r.status} ao baixar o medidor`);
+			return Buffer.from(await r.arrayBuffer());
+		},
+		rodar,
+		anotar: ctx.anotar,
+		notificar: ctx.notificar,
 	});
 
 	// ---------- Reconhecer jogos ----------
@@ -161,20 +239,31 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 		return p;
 	};
 
+	const jogosConhecidos = async () => [
+		...jogo.preferencias().jogos,
+		...(await placas.op.analisarPlacas().catch((erro: unknown) => (registrarErro('placas de vídeo', erro), { jogos: [] }))).jogos,
+	];
+
 	async function analisarOtimizacao(): Promise<AnaliseOtimizacao> {
 		ctx.avisar('Medindo os programas abertos');
-		const [w, itens, h] = await Promise.all([
+		const [w, itens, h, firme] = await Promise.all([
 			lerWindows(),
 			pesados(),
 			lerHardware().catch((erro: unknown) => {
 				registrarErro('dicas de hardware', erro);
 				return null;
 			}),
+			script<EstabilidadeBruta>('estabilidade').catch((erro: unknown) => {
+				registrarErro('avisos de estabilidade', erro);
+				return null;
+			}),
 		]);
+		if (firme) avisarSobreposicao(firme.abertos);
 		const mudados = originais.ler();
 		const noJogo = jogo.preferencias().ajustes;
 		const jogos = jogo.preferencias().jogos;
 		return {
+			energia: avaliarEnergia(w),
 			ajustes: DEFINICOES.filter((d) => existe(d, w)).map((d): Ajuste => ({
 				id: d.id,
 				nome: d.nome,
@@ -186,9 +275,15 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 				podeNoJogo: !d.reiniciar,
 				precisaAdmin: d.precisaAdmin,
 				reiniciar: d.reiniciar === true,
+				ganhoPequeno: d.ganhoPequeno === true,
+				alerta:
+					d.recurso && w.usaMaquinaVirtual ? 'O Docker ou o WSL está neste PC. Eles param de funcionar até você voltar como era.' : '',
 			})),
 			programas: itens.filter((p) => !ehJogo(p.caminho, jogos)),
 			dicas: h ? dicasDoHardware(h) : [],
+			estabilidade: firme
+				? avisosDeEstabilidade({ ...firme, abertos: lista(firme.abertos), discos: lista(firme.discos) }, await jogosConhecidos())
+				: [],
 		};
 	}
 
@@ -326,6 +421,8 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 	}
 
 	const op = {
+		...placas.op,
+		...medidor.op,
 		analisarProblemas,
 		abrirFonte: async (url: string) => {
 			if (!fontes.has(url)) throw new Error('Endereço desconhecido');

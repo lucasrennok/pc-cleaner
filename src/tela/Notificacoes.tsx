@@ -42,6 +42,7 @@ export function Notificacoes({ irPara }: { irPara(d: Destino): void }) {
 	const apagar = (ids: string[]) => void api.apagarEventos(ids).then((e) => trocar('eventos', e));
 	const abrir = (e: Evento) => {
 		if (!e.lida) marcar([e.id], true);
+		if (e.alvo === 'versao-nova') void api.abrirVersaoNova();
 		if (!e.aba) return;
 		setAberto(false);
 		irPara({ aba: e.aba, alvo: e.alvo });

@@ -332,11 +332,11 @@ test('espiões: acha controle remoto, mineração e filtro de teclado, e ignora 
 		servicos: [],
 		filtros: [{ nome: 'HKKbdFltr', caminho: 'C:\\x.sys', assinatura: { situacao: 'Valid', dono: 'CLEVO CO.' } }],
 		ganchos: [],
-		senhasDoWindows: ['scecli', 'kerberos'],
+		senhasDoWindows: ['scecli', 'kerberos'].map((nome) => ({ nome, caminho: '', assinatura: null })),
 		login: { shell: 'explorer.exe', entrada: 'C:\\Windows\\system32\\userinit.exe,' },
 		conexoes: [{ pid: 1, ip: '192.168.0.9', porta: 3333 }],
 	};
-	assert.deepEqual(avaliarPrivacidade(limpo), { usos: [], itens: [] });
+	assert.deepEqual(avaliarPrivacidade(limpo), { completo: false, usos: [], itens: [] });
 	const { itens, usos } = avaliarPrivacidade({
 		...limpo,
 		usos: [
@@ -351,7 +351,7 @@ test('espiões: acha controle remoto, mineração e filtro de teclado, e ignora 
 		],
 		programas: ['AnyDesk', 'mSpy'],
 		filtros: [{ nome: 'teclas', caminho: 'C:\\t.sys', assinatura: null }],
-		senhasDoWindows: ['scecli', 'ladrao'],
+		senhasDoWindows: ['scecli', 'ladrao'].map((nome) => ({ nome, caminho: '', assinatura: null })),
 		login: { shell: 'explorer.exe, C:\\x.exe', entrada: 'C:\\Windows\\system32\\userinit.exe,' },
 	});
 	assert.deepEqual(itens.map((i) => `${i.tipo} ${i.nome}`).sort(), [

@@ -3,14 +3,19 @@ import type {
 	Api,
 	Backup,
 	Bloqueado,
+	Espiao,
+	EspiaoAceito,
 	EstadoJogo,
 	Evento,
 	Excecao,
+	IdentidadeOrigem,
 	ItemFila,
 	MedidaRede,
 	Resultado,
 } from '../compartilhado/tipos.ts';
 
+import { criarDemonstracaoExtra } from './demonstracao-extra.ts';
+import { lerBloqueios } from './origens.ts';
 import { problemasDoPc } from './problemas.ts';
 
 // Dados inventados para ver as telas sem mexer no PC (npm run demo) e para as imagens do README.
@@ -20,6 +25,50 @@ const MB = 1024 ** 2;
 const DIA = 86_400_000;
 const ha = (dias: number) => Date.now() - dias * DIA;
 const C = 'C:\\Users\\Ana\\AppData\\';
+
+/** Um registro do firewall como o do Windows, com um roteador falante, uma TV e uma varredura da internet. */
+const LOG_DE_EXEMPLO = [
+	...Array.from({ length: 640 }, () => ['UDP 192.168.0.1 239.255.255.250 1900 1900', '-']),
+	...Array.from({ length: 41 }, () => ['UDP 192.168.0.12 192.168.0.255 57621 57621', '-']),
+	...Array.from({ length: 6 }, () => ['ICMP 1.0.168.192 192.168.0.5 - -', '-']),
+	...Array.from({ length: 96 }, (_v, i) => [`TCP 203.0.113.40 192.168.0.5 51000 ${1000 + i}`, 'S']),
+	...Array.from({ length: 12 }, () => ['TCP 198.51.100.7 192.168.0.5 443 50123', 'FA']),
+]
+	.map(([linha, sinais]) => `2026-12-22 10:15:00 DROP ${linha} 40 ${sinais} 0 0 0 - - - RECEIVE`)
+	.join('\n');
+const quemE = (ip: string, q: Partial<IdentidadeOrigem>): IdentidadeOrigem => ({
+	ip,
+	papel: 'internet',
+	nomes: [],
+	mac: '',
+	macInventado: false,
+	fabricante: '',
+	modelo: '',
+	responde: false,
+	dono: '',
+	pais: '',
+	...q,
+});
+const ORIGENS_DE_EXEMPLO = [
+	quemE('192.168.0.1', {
+		papel: 'roteador',
+		nomes: ['Roteador de Exemplo'],
+		mac: '02:00:5E:10:00:01',
+		fabricante: 'Fabricante Fictício',
+		modelo: 'AX-1',
+		responde: true,
+	}),
+	quemE('192.168.0.12', {
+		papel: 'aparelho',
+		nomes: ['TV da sala'],
+		mac: '02:00:5E:10:00:0C',
+		fabricante: 'TVs Fictícias',
+		responde: true,
+	}),
+	quemE('1.0.168.192', { papel: 'roteador', nomes: ['Roteador de Exemplo'], mac: '02:00:5E:10:00:01', responde: true }),
+	quemE('203.0.113.40', { nomes: ['host-40.exemplo.net'], dono: 'Provedor de Exemplo', pais: 'NL' }),
+	quemE('198.51.100.7', { dono: 'Nuvem de Exemplo', pais: 'US' }),
+];
 
 /** Respostas inventadas no lugar do Have I Been Pwned e do XposedOrNot. */
 export const buscarFalso = async (url: string): Promise<Response> =>
@@ -67,6 +116,9 @@ type SoTela =
 	| 'abrirCofre'
 	| 'trancarCofre'
 	| 'trocarSenhaMestra'
+	| 'esqueciSenhaMestra'
+	| 'recuperarCofreAntigo'
+	| 'apagarCofreAntigo'
 	| 'senhas'
 	| 'verSenha'
 	| 'copiarSenha'
@@ -75,6 +127,8 @@ type SoTela =
 	| 'gerarSenha'
 	| 'salvarCopiaCofre'
 	| 'usarCopiaCofre'
+	| 'juntarCopiaCofre'
+	| 'senhasNaTela'
 	| 'importarSenhas'
 	| 'apagarImportado'
 	| 'conferirSenhas'
@@ -140,6 +194,10 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 		espera({ feitos: ids.length, bytes, avisos: [], backupId: backups[0]?.id ?? null }, 'Guardando no backup');
 	let fila: ItemFila[] = [];
 	let excecoes: Excecao[] = [];
+	let aceitos: EspiaoAceito[] = [];
+	const cortados = new Map<string, string>();
+	const desativados = new Set(['i1']);
+	const apagadas = new Set<string>();
 	let bloqueados: Bloqueado[] = [
 		{
 			ip: '203.0.113.40',
@@ -377,12 +435,13 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 				],
 			}),
 		isolar: (ids) => feito(ids, 2 * MB),
-		confiarEmArquivos: (ids) => {
+		confiarEmArquivos: (ids, nota) => {
 			excecoes = ids.map((id) => ({
 				caminho: id === 't0' ? 'C:\\Users\\Ana\\Downloads\\boleto.pdf.exe' : 'C:\\Users\\Ana\\Downloads\\instalador-jogo.exe',
 				codigo: 'b'.repeat(64),
 				motivos: ['Não tem assinatura digital'],
 				quando: Date.now(),
+				nota,
 			}));
 			return feito(ids);
 		},
@@ -390,6 +449,8 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 		tirarExcecao: async (caminho) => void (excecoes = excecoes.filter((e) => e.caminho !== caminho)),
 		analisarPrivacidade: () =>
 			espera({
+				completo: true,
+				aceitos,
 				usos: [
 					{ sensor: 'microfone', programa: 'Discord', caminho: `${C}Local\\Discord\\Discord.exe`, emUso: true, ultimo: null },
 					{
@@ -408,12 +469,36 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 						nome: 'AnyDesk',
 						caminho: 'C:\\Program Files (x86)\\AnyDesk\\AnyDesk.exe',
 						aberto: true,
-						texto: 'Deixa alguém ver e usar este PC de longe. Se não foi você que instalou, tire agora.',
+						certeza: 'conhecido' as const,
+						assinante: 'AnyDesk Software GmbH',
+						texto:
+							'Não é vírus: é um programa de acesso remoto. Aparece aqui porque golpistas também usam. Se foi você que instalou, marque como conhecido. Se não foi, tire agora.',
 					},
-				],
+					{
+						id: 'teclado:atalhos',
+						tipo: 'teclado' as const,
+						nivel: 'atencao' as const,
+						nome: 'atalhos',
+						caminho: 'C:\\Users\\Ana\\Downloads\\atalhos.exe',
+						aberto: true,
+						certeza: 'suspeita' as const,
+						assinante: '',
+						texto:
+							'Está aberto sem mostrar janela, não tem assinatura válida e sabe ler o teclado (GetAsyncKeyState). Programas de atalhos e de jogos caseiros também são assim.',
+					},
+				].filter((i) => !aceitos.some((a) => a.id === i.id)) as Espiao[],
 			}),
+		aceitarEspiao: async (id, nota) => {
+			const nome = id === 'controle:anydesk' ? 'AnyDesk' : 'atalhos';
+			aceitos = [...aceitos, { id, nome, caminho: '', assinante: '', certeza: 'conhecido', codigo: '', nota, quando: Date.now() }];
+		},
+		tirarEspiaoAceito: async (id) => void (aceitos = aceitos.filter((a) => a.id !== id)),
+		pesquisarEspiao: async () => {},
+		comecarIsca: async () => 'kfmpqrtsnxvhdw',
+		conferirIsca: () => espera({ achados: [], lidos: 184, terminou: true }, 'Procurando a palavra'),
 		abrirPrivacidade: async () => {},
 		bloqueados: async () => bloqueados,
+		identificarOrigens: () => espera(ORIGENS_DE_EXEMPLO),
 		liberarIp: (ip, confiar) => {
 			bloqueados = bloqueados.map((b) => (b.ip === ip ? { ...b, liberadoEm: Date.now(), confiavel: confiar } : b));
 			return feito([ip]);
@@ -429,10 +514,7 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 				perfis: ['Domain', 'Private', 'Public'].map((nome) => ({ nome, ligado: true, registra: true })),
 				outros: [],
 				doWindows: 318,
-				bloqueios: [
-					{ ip: '203.0.113.40', tentativas: 218, portas: 96 },
-					{ ip: '198.51.100.7', tentativas: 12, portas: 1 },
-				],
+				bloqueios: lerBloqueios(LOG_DE_EXEMPLO),
 				regras: [
 					{
 						id: 'f0',
@@ -486,9 +568,12 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 						doApp: false,
 						motivos: [],
 					},
-				],
+				].filter((x) => !apagadas.has(x.id)),
 			}),
-		mudarRegras: (ids) => feito(ids),
+		mudarRegras: (ids, acao) => {
+			if (acao === 'apagar') for (const id of ids) apagadas.add(id);
+			return feito(ids);
+		},
 		registrarBloqueios: () => feito(['x']),
 		analisarRede: () =>
 			espera({
@@ -497,6 +582,7 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 				dns: ['1.1.1.1', '8.8.8.8'],
 				trafego: { recebido: 1.8 * MB, enviado: 0.2 * MB, pacotes: 1650 },
 				ataque: null,
+				cortados: [...cortados].map(([id, programa]) => ({ id, programa, caminho: `C:\\Program Files\\${programa}\\${programa}.exe` })),
 				blindado: false,
 				medidas: Array.from({ length: 40 }, (_v, i) => medida((39 - i) * 5)),
 				programas: [
@@ -530,7 +616,14 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 				],
 			}),
 		medirRede: () => espera(medida(0)),
-		cortarInternet: (id) => feito([id]),
+		cortarInternet: (id) => {
+			cortados.set(id, { n0: 'chrome', n1: 'Discord', n2: 'steam' }[id] ?? id);
+			return feito([id]);
+		},
+		voltarInternet: (id) => {
+			cortados.delete(id);
+			return feito([id]);
+		},
 		blindar: () => feito(['x']),
 		bloquearIp: (ip) => {
 			bloqueados = [
@@ -687,42 +780,55 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 			),
 		desinstalar: (ids) => feito(ids),
 		analisarInicializacao: () =>
-			espera([
-				{
-					id: 'i0',
-					nome: 'Steam',
-					caminho: 'C:\\Program Files (x86)\\Steam\\steam.exe',
-					origem: 'Registro',
-					existe: true,
-					ativo: true,
-					resto: false,
-					precisaAdmin: false,
-					risco: 'seguro' as const,
-				},
-				{
-					id: 'i1',
-					nome: 'AtualizadorAntigo',
-					caminho: 'C:\\Program Files\\Antigo\\update.exe',
-					origem: 'Registro',
-					existe: false,
-					ativo: false,
-					resto: false,
-					precisaAdmin: true,
-					risco: 'seguro' as const,
-				},
-				{
-					id: 'i2',
-					nome: 'SecurityHealth',
-					caminho: 'C:\\Windows\\System32\\SecurityHealthSystray.exe',
-					origem: 'Registro',
-					existe: true,
-					ativo: true,
-					resto: false,
-					precisaAdmin: true,
-					risco: 'protegido' as const,
-				},
-			]),
-		desativarInicializacao: (ids) => feito(ids),
+			espera(
+				[
+					{
+						id: 'i0',
+						nome: 'Steam',
+						caminho: 'C:\\Program Files (x86)\\Steam\\steam.exe',
+						origem: 'Registro',
+						existe: true,
+						ativo: true,
+						resto: false,
+						precisaAdmin: false,
+						risco: 'seguro' as const,
+					},
+					{
+						id: 'i1',
+						nome: 'AtualizadorAntigo',
+						caminho: 'C:\\Program Files\\Antigo\\update.exe',
+						origem: 'Registro',
+						existe: false,
+						ativo: false,
+						resto: false,
+						precisaAdmin: true,
+						risco: 'seguro' as const,
+					},
+					{
+						id: 'i2',
+						nome: 'SecurityHealth',
+						caminho: 'C:\\Windows\\System32\\SecurityHealthSystray.exe',
+						origem: 'Registro',
+						existe: true,
+						ativo: true,
+						resto: false,
+						precisaAdmin: true,
+						risco: 'protegido' as const,
+					},
+				]
+					.filter((x) => !apagadas.has(x.id))
+					.map((x) => ({ ...x, ativo: !desativados.has(x.id) })),
+			),
+		mudarInicializacao: (ids, ativar) => {
+			for (const id of ids)
+				if (ativar) desativados.delete(id);
+				else desativados.add(id);
+			return feito(ids);
+		},
+		removerInicializacao: (ids) => {
+			for (const id of ids) apagadas.add(id);
+			return feito(ids);
+		},
 		analisarRegistro: () =>
 			espera([
 				{ id: 'r0', tipo: 'path' as const, nome: 'C:\\Python27', alvo: 'C:\\Python27', local: 'PATH do usuário', precisaAdmin: false },
@@ -880,6 +986,16 @@ function desempenho(espera: Espera, feito: (ids: string[], bytes?: number) => Pr
 			false,
 		],
 		['servico-update', 'Pausar o Windows Update', 'Evita downloads no meio do jogo. Volta sozinho depois.', true, false, true],
+		[
+			'notificacoes',
+			'Silenciar as notificações do Windows',
+			'Nenhum aviso aparece por cima do jogo. Elas voltam quando o modo jogo desliga.',
+			false,
+			false,
+			true,
+		],
+		['mouse', 'Desligar a aceleração do mouse', 'Ajuda na mira, não no FPS. Leva uns dias para acostumar.', false, false, false],
+		['maquina-virtual', 'Desligar a Plataforma de Máquina Virtual', 'Em alguns PCs ela tira um pouco de FPS.', true, true, false],
 	];
 	const programas: [string, string, number, number, number, string, string | null][] = [
 		[
@@ -920,6 +1036,7 @@ function desempenho(espera: Espera, feito: (ids: string[], bytes?: number) => Pr
 		],
 	];
 	return {
+		...criarDemonstracaoExtra(espera),
 		analisarGuias: () =>
 			espera([
 				{
@@ -947,6 +1064,17 @@ function desempenho(espera: Espera, feito: (ids: string[], bytes?: number) => Pr
 			]),
 		analisarOtimizacao: () =>
 			espera({
+				energia: mudados.has('energia')
+					? { atual: 'Alto desempenho', deslizante: '', naTomada: true, recomendado: null, texto: 'É o melhor para FPS.', mudar: false }
+					: {
+							atual: 'Equilibrado',
+							deslizante: '',
+							naTomada: true,
+							recomendado: 'Alto desempenho',
+							texto:
+								'Para jogar, prefira Alto desempenho: o processador não espera para acelerar, e os FPS mínimos melhoram. Use na tomada. Para o resto do dia, o plano de agora esquenta menos.',
+							mudar: true,
+						},
 				ajustes: ajustes.map(([id, nome, explicacao, precisaAdmin, reiniciar, soNoJogo]) => ({
 					id,
 					nome,
@@ -958,6 +1086,8 @@ function desempenho(espera: Espera, feito: (ids: string[], bytes?: number) => Pr
 					pronto: prontos.has(id) || mudados.has(id),
 					mudado: mudados.has(id),
 					noJogo: noJogo.has(id),
+					ganhoPequeno: id === 'mouse' || id === 'maquina-virtual',
+					alerta: id === 'maquina-virtual' ? 'O Docker ou o WSL está neste PC. Eles param de funcionar até você voltar como era.' : '',
 				})),
 				programas: programas.map(([nome, caminho, cpu, gb, processos, dica, bloqueio]) => ({
 					id: nome,
@@ -971,6 +1101,13 @@ function desempenho(espera: Espera, feito: (ids: string[], bytes?: number) => Pr
 					noJogo: acoes.get(nome) ?? null,
 					aberto: true,
 				})),
+				estabilidade: [
+					{
+						nome: 'Sobreposição ligada: Medal',
+						texto: 'Desenhar por cima do jogo pode tirar FPS e causar travadas. Medal: grava o tempo todo para guardar os clipes.',
+						tom: 'atencao' as const,
+					},
+				],
 				dicas: [
 					{
 						nome: 'A tela está em 60 Hz e aceita 144 Hz',

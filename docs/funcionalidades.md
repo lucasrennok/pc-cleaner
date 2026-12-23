@@ -1,6 +1,6 @@
 # Funcionalidades
 
-Em todas as abas valem três regras: a análise só lê, nada vem marcado, e tudo que apaga algo pede confirmação. As tabelas ordenam por qualquer coluna, clicando no título.
+Em todas as abas valem três regras: a análise só lê, nada vem marcado, e tudo que apaga algo pede confirmação. As tabelas ordenam por qualquer coluna, clicando no título, e as partes grandes de cada aba recolhem.
 
 Uma operação só espera outra que mexa na mesma coisa. Dá para limpar o registro enquanto um programa atualiza.
 
@@ -52,6 +52,86 @@ Ventoinha, limite e teste exigem administrador e a senha mestra.
 | Atualizações | Windows Update, programas pelo winget e ferramentas sem suporte, como versões antigas do Python e do Java                                                                                                   |
 | Notificações | No alto da janela. Lidas e não lidas, ficam até você apagar, e o clique leva ao item                                                                                                                        |
 | Vigia        | Repete as verificações de tempos em tempos e avisa                                                                                                                                                          |
+
+### Inicialização
+
+| Botão     | O que acontece                                | Como voltar        |
+| --------- | --------------------------------------------- | ------------------ |
+| Desativar | Continua na lista, mas não abre com o Windows | Ativar             |
+| Ativar    | Volta a abrir com o Windows                   | Desativar          |
+| Remover   | Sai da lista. O programa continua instalado   | Restaurar o backup |
+
+### Keyloggers
+
+A aba Segurança olha os drivers do teclado, as bibliotecas que entram em vários programas, quem recebe a senha do Windows, os scripts abertos que leem o teclado e os programas sem janela e sem assinatura que sabem fazer isso.
+
+O **teste da isca** é prático: você digita uma palavra sorteada, e o app procura essa palavra nos arquivos que mudaram nesse tempo. Quem tiver ela guardada está gravando o teclado. Um keylogger que cifra o que grava, ou que só envia pela internet, pode escapar.
+
+### O quanto desconfiar
+
+| Etiqueta                                  | Quer dizer                                                 |
+| ----------------------------------------- | ---------------------------------------------------------- |
+| Programa conhecido, não é vírus           | Tem uso legítimo, como o AnyDesk. Confira se foi você      |
+| Suspeita, vale pesquisar para ter certeza | Faz algo que um invasor faria, mas programas comuns também |
+| Típico de invasor                         | Raramente tem motivo bom                                   |
+
+**Eu conheço** tira o item da lista, com uma nota sua. Com assinatura digital, vale enquanto o dono e a pasta forem os mesmos. Sem assinatura, vale só para aquele arquivo exato.
+
+### Integridade
+
+Na primeira vez, o app anota o código SHA-256 de cada arquivo. Depois, compara.
+
+| Grupo                          | O que tem                                                         | Quando avisa                                                  |
+| ------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------- |
+| Arquivos do sistema            | Núcleo do Windows, tela de entrada e todos os drivers             | Assinatura inválida, trocada, ou que deveria ser da Microsoft |
+| Arquivos que quase nunca mudam | hosts, perfis do PowerShell, chaves de SSH e os que você escolher | Qualquer mudança, até você clicar em **Eu conheço**           |
+
+- Uma atualização normal troca o arquivo, mas o novo também vem assinado. Por isso ela aparece como **Atualizado**, sem alarme.
+- **Eu conheço** vale só para aquele conteúdo exato.
+- Um rootkit já ativo pode enganar qualquer programa que rode dentro do Windows. A aba mostra como verificar com o Windows fechado no antivírus deste PC.
+
+### Aparelhos na rede
+
+- Mostra IP, MAC, fabricante, nome, modelo e o tipo provável, que é um palpite.
+- **Escanear** olha as portas TCP do aparelho escolhido, só quando você pede. A verificação simples tenta 27 portas comuns, e a completa, todas as 65.535.
+- **Não reconheço** deixa o aparelho em vermelho e ensina a bloquear no roteador. O app não derruba ninguém da rede.
+- Cada rede tem a sua lista, e ela fica cifrada com a sua conta do Windows.
+
+### Senha mestra esquecida
+
+Ninguém consegue recuperar a senha. **Esqueci a senha mestra** começa um gerenciador vazio, só com o app aberto como administrador e com a palavra APAGAR digitada. O cofre antigo fica guardado por 30 dias, ainda trancado, e volta se você lembrar a senha dele.
+
+### Medidor de FPS
+
+- Vem desligado. Usa o PresentMon, da Intel, que lê os avisos do Windows e não entra no jogo.
+- Mostra a média, a média dos piores 1% e as travadinhas por minuto, antes e depois de um ajuste.
+- Diferença menor que 4% conta como nenhuma, porque duas medições iguais já variam isso.
+
+### Firewall
+
+- **Excluir** uma regra guarda um backup. Se ela permitia conexões, o Windows costuma perguntar de novo quando o programa precisar.
+- **Liberar na rede pública** pede confirmação.
+- **Cortar internet**, na aba Rede, cria regras do app. **Voltar internet**, na mesma aba, tira só essas.
+
+### Tentativas barradas
+
+A lista vem do registro do firewall do Windows, separada em **Da sua rede** e **Da internet**. Tudo ali já foi barrado.
+
+| O que mostra                                                    | De onde vem                                              |
+| --------------------------------------------------------------- | -------------------------------------------------------- |
+| Quantas vezes, primeira e última vez, portas e o que parece ser | Registro do firewall                                     |
+| MAC                                                             | Tabela de vizinhos do Windows, só para a sua rede        |
+| Fabricante da placa de rede                                     | Tabela dentro do app, sem perguntar a nenhum site        |
+| Nome e modelo                                                   | O que o aparelho responde na rede (DNS, NetBIOS e UPnP)  |
+| Dono e país do endereço                                         | Cadastro público de endereços (RDAP), só para a internet |
+
+- O endereço na rede pode mudar de aparelho. O nome é de quem está usando ele **agora**.
+- Celulares costumam inventar um MAC em cada Wi-Fi, e aí não dá para saber o fabricante.
+- Um endereço que parece da internet, mas é um da sua rede escrito ao contrário, aparece com esse aviso.
+
+### Links que abrem duas vezes
+
+Cada página aberta fica anotada em `logs.txt`. Se lá aparece uma vez e o navegador abriu duas, a repetição é do navegador. Em **Configurações > Abrir páginas em**, dá para usar o Edge só no app.
 
 ### Atualizações em fila
 

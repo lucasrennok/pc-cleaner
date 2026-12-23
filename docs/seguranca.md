@@ -25,12 +25,16 @@
 ### Senhas e vazamentos
 
 - Para conferir uma senha, saem do PC só os 5 primeiros caracteres do SHA-1 dela. O Have I Been Pwned devolve centenas de códigos que começam assim, e a comparação é feita aqui.
-- O e-mail vai inteiro para o XposedOrNot, porque lá não existe consulta parcial. O app só pergunta os que você digitar.
+- O e-mail vai inteiro para o XposedOrNot, porque lá não existe consulta parcial. O app só pergunta os que você digitar. No PC, a lista fica cifrada com a sua conta do Windows (DPAPI), porque a Vigia precisa dela com as senhas trancadas.
+- Uma cópia das senhas é aberta com as mesmas travas do cofre: arquivo conferido, senha testada com scrypt e espera depois de cinco erros.
+- Como administrador, o app abre links pelo Explorador, para o navegador não herdar essa permissão.
 - O app importa senhas de um arquivo que você exporta. Ele não abre o cofre do navegador sozinho, que é o que os ladrões de senha fazem.
 
 ## O que ele não resolve
 
-- **Um espião bem feito.** A aba Segurança acha programas conhecidos e os lugares onde keyloggers costumam se prender. Um feito sob medida pode não aparecer.
+- **O próprio app na procura.** Os scripts do PC Cleaner só ficam fora da lista de suspeitos se o código SHA-256 deles for igual ao de quando o app foi gerado. O nome não basta: um arquivo mudado aparece como perigo.
+- **Um rootkit já ativo.** A aba Integridade percebe arquivos trocados, mas algo no núcleo do Windows pode mostrar o arquivo original para quem confere. Contra isso valem o Secure Boot e a verificação do antivírus com o Windows fechado.
+- **Um espião bem feito.** A aba Segurança acha programas conhecidos, os lugares onde keyloggers se prendem e quem grava a isca. Um feito sob medida, que cifra o que grava ou age dentro do sistema, pode não aparecer.
 
 - **Um vírus que já roda na sua conta.** Ele pode ver o que você digita e trocar arquivos da sua pasta. Com o app como administrador, isso é mais grave: abra assim só quando precisar.
 - **Antivírus.** O PC Cleaner procura sinais e avisa. Quem bloqueia vírus na hora é o antivírus, então mantenha um ligado.

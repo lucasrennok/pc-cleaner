@@ -16,7 +16,7 @@ import {
 } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
 import { guardado, objeto } from './guardar.ts';
-import { registrarErro } from './log.ts';
+import { Esperado, registrarErro } from './log.ts';
 
 // Acompanha as temperaturas e decide a ventoinha e os limites. O que toca no hardware vem de fora, para os testes.
 // Regra geral: na dúvida, devolve o controle ao PC, que tem proteção própria contra calor.
@@ -24,6 +24,8 @@ import { registrarErro } from './log.ts';
 /** Acima disso a ventoinha vai para o máximo, seja qual for o ajuste. */
 export const EMERGENCIA = 90;
 export const MINIMO_VENTOINHA = 30;
+/** O que aparece quando o app não consegue mandar na ventoinha. O motivo vem logo depois. */
+export const SEM_CONTROLE = 'Não é possível controlar por falta de compatibilidade ou problema específico';
 const FOLGA = 8;
 const SEG = 1000;
 
@@ -42,6 +44,8 @@ export interface RespostaSensor {
 	temperaturas: { afterburner: number | null; clevo: number | null; zona: number | null };
 	ventoinhas: Leitura['ventoinhas'];
 	controle: Leitura['controle'];
+	ajuste?: Leitura['ajusteVentoinha'];
+	pc?: { fabricante: string; modelo: string; notebook: boolean; clevo: boolean };
 	dialeto?: Dialeto | null;
 	fontes?: Record<NomeDaFonte, string>;
 	naTomada: boolean;
@@ -76,6 +80,42 @@ export const explicarFontes = (f: RespostaSensor['fontes']): FonteLeitura[] =>
 		const texto = f && textos[f[k]];
 		return texto ? [{ nome, ok: f[k] === 'ok', texto }] : [];
 	});
+
+const PROGRAMA_DA_MARCA: [RegExp, string][] = [
+	[/asus/i, 'Armoury Crate ou o MyASUS'],
+	[/dell|alienware/i, 'Alienware Command Center'],
+	[/lenovo/i, 'Lenovo Vantage'],
+	[/^(hp|hewlett)/i, 'OMEN Gaming Hub'],
+	[/acer/i, 'NitroSense ou o PredatorSense'],
+	[/msi|micro-star/i, 'MSI Center'],
+	[/gigabyte/i, 'Control Center'],
+	[/samsung/i, 'Samsung Settings'],
+];
+
+/** O motivo em uma frase, para a pessoa saber se dá para resolver. */
+export function porqueSemControle(r: RespostaSensor, administrador: boolean): Leitura['semControle'] {
+	if (r.controle) return null;
+	const pc = r.pc;
+	const so = (texto: string) => ({ texto, suporteGigabyte: false });
+	if (pc?.clevo) {
+		if (r.fontes?.dchu === 'ausente' && r.fontes.wmi !== 'ok')
+			return {
+				texto:
+					'Este notebook tem base Clevo, e quem fala com a ventoinha é a biblioteca do Control Center, que não está instalado. Instale pela página de suporte do seu modelo e abra o PC Cleaner de novo. Não é o GIGABYTE Control Center (GCC), que tem nome parecido.',
+				suporteGigabyte: /gigabyte/i.test(pc.fabricante),
+			};
+		return so('O Control Center está instalado, mas o notebook não respondeu. Reinstalar ele e reiniciar o PC costuma resolver.');
+	}
+	if (pc && !pc.notebook)
+		return so(
+			'As ventoinhas do gabinete são da placa-mãe, e falar com ela exige um driver com acesso total ao PC, que o app não usa por segurança. Ajuste na BIOS. A ventoinha da placa de vídeo só responde em placas NVIDIA de mesa.',
+		);
+	const programa = pc && PROGRAMA_DA_MARCA.find(([re]) => re.test(pc.fabricante))?.[1];
+	const admin = administrador ? '' : ' Alguns modelos só respondem com o app aberto como administrador, então tente isso primeiro.';
+	return so(
+		`Este modelo não respondeu a nenhum comando que o app conhece.${admin}${programa ? ` Para mudar a ventoinha, use o ${programa}.` : ''}`,
+	);
+}
 
 export interface FerramentasTermicas {
 	administrador: boolean;
@@ -318,7 +358,7 @@ export function criarTermica(f: FerramentasTermicas) {
 		ajuste = { ...ajuste, ventoinha: { ...ajuste.ventoinha, modo: 'automatico' } };
 		forcada = null;
 		ventoinhaAtual = null;
-		const texto = `O notebook não obedeceu, e a ventoinha voltou ao automático. ${
+		const texto = `${SEM_CONTROLE}. O notebook não obedeceu, e a ventoinha voltou ao automático. ${
 			disputam.length
 				? `Quem está no comando deve ser ${disputam.join(' ou ')}: feche e tente de novo.`
 				: 'Nenhum programa conhecido está disputando com o app, então este modelo pode não aceitar.'
@@ -397,6 +437,8 @@ export function criarTermica(f: FerramentasTermicas) {
 			processador: { ...escolherProcessador(r.temperaturas), uso: usoProcessador() },
 			ventoinhas: r.ventoinhas ?? [],
 			controle: r.controle,
+			ajusteVentoinha: r.controle ? (r.ajuste ?? 'percentual') : null,
+			semControle: porqueSemControle(r, f.administrador),
 			fontes: explicarFontes(r.fontes),
 			erro: r.erro,
 		};
@@ -500,7 +542,10 @@ export function criarTermica(f: FerramentasTermicas) {
 		async ajustar(bruto: unknown) {
 			exigir();
 			const novo = validarAjuste(bruto);
-			if (novo.ventoinha.modo !== 'automatico' && !ultima?.controle) throw new Error('Este PC não aceita comandos de ventoinha pelo app');
+			const { modo } = novo.ventoinha;
+			if (modo !== 'automatico' && !ultima?.controle) throw new Esperado(ultima?.semControle?.texto ?? SEM_CONTROLE);
+			if ((modo === 'fixa' || modo === 'curva') && ultima?.ajusteVentoinha === 'maximo')
+				throw new Esperado('Este notebook só aceita o automático ou o máximo');
 			if (degrau) await mudarDegrau(0);
 			ajuste = novo;
 			arquivoAjuste.gravar(novo);
@@ -522,7 +567,7 @@ export function criarTermica(f: FerramentasTermicas) {
 		async testarVentoinha(esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms))): Promise<string> {
 			exigir();
 			if (estresse) throw new Error('Espere o teste de estresse terminar');
-			if (!ultima?.controle) throw new Error('Este PC não aceita comandos de ventoinha pelo app');
+			if (!ultima?.controle) throw new Esperado(ultima?.semControle?.texto ?? SEM_CONTROLE);
 			const antes = valorVentoinha(ultima) ?? 0;
 			forcada = 100;
 			agendar();

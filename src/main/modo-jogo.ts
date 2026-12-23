@@ -24,6 +24,8 @@ interface Sessao {
 	desfazer: Op[];
 	fechados: string[];
 	baixados: string[];
+	/** O jogo com prioridade alta, para devolver depois. */
+	acelerado: string | null;
 	feito: string[];
 }
 export interface Frente {
@@ -38,12 +40,17 @@ export interface FerramentasJogo {
 	administrador: boolean;
 	lerWindows(): Promise<EstadoWindows>;
 	aplicar(ops: Op[]): Promise<{ ok: boolean; erro: string | null }[]>;
-	programas(acao: 'fechar' | 'abrir' | 'baixar' | 'normalizar', caminhos: string[]): Promise<RespostaProgramas>;
+	programas(
+		acao: 'fechar' | 'abrir' | 'baixar' | 'normalizar' | 'acelerar' | 'desacelerar',
+		caminhos: string[],
+	): Promise<RespostaProgramas>;
 	/** Quem está pesando agora, para o aviso. */
 	pesados(): Promise<ProgramaPesado[]>;
 	vivo(pid: number): boolean;
 	notificar(titulo: string, texto: string): void;
 	anotar(e: NovoEvento): void;
+	/** Um jogo abriu e já passou da tela de abertura. */
+	abriu?(j: Jogo): Promise<void>;
 	agora?: () => number;
 }
 
@@ -60,7 +67,7 @@ const listaDe = (v: unknown) => (Array.isArray(v) ? (v as unknown[]) : []);
 const validarPreferencias = (bruto: unknown): Preferencias => {
 	const p = objeto(bruto);
 	return {
-		ajustes: bruto === null ? ['gravacao', 'energia', 'servico-update'] : textos(p.ajustes),
+		ajustes: bruto === null ? ['gravacao', 'energia', 'servico-update', 'notificacoes'] : textos(p.ajustes),
 		programas: listaDe(p.programas).flatMap((x) => {
 			const acao = objeto(x).acao;
 			return acao === 'fechar' || acao === 'prioridade' ? jogoValido(x).map((j) => ({ ...j, acao })) : [];
@@ -79,6 +86,7 @@ const validarSessao = (bruto: unknown): Sessao | null => {
 		desfazer: listaDe(s.desfazer).filter(opValida),
 		fechados: caminhos(s.fechados),
 		baixados: caminhos(s.baixados),
+		acelerado: caminhos([s.acelerado])[0] ?? null,
 		feito: textos(s.feito),
 	};
 };
@@ -116,6 +124,7 @@ export function criarModoJogo(f: FerramentasJogo) {
 			const r = await f.aplicar(s.desfazer);
 			r.forEach((x) => !x.ok && falhas.push(x.erro ?? 'Sem resposta'));
 		}
+		if (s.acelerado) await f.programas('desacelerar', [s.acelerado]);
 		if (s.baixados.length) await f.programas('normalizar', s.baixados);
 		if (s.fechados.length) for (const x of await f.programas('abrir', s.fechados)) if (x.erro) falhas.push(`${x.caminho}: ${x.erro}`);
 		return falhas;
@@ -131,12 +140,23 @@ export function criarModoJogo(f: FerramentasJogo) {
 			}
 			avisos = [];
 			const prefs = arqPreferencias.ler();
-			const nova: Sessao = { desde: agora(), ate, jogo: jogando?.jogo ?? null, desfazer: [], fechados: [], baixados: [], feito: [] };
+			const nova: Sessao = {
+				desde: agora(),
+				ate,
+				jogo: jogando?.jogo ?? null,
+				desfazer: [],
+				fechados: [],
+				baixados: [],
+				acelerado: null,
+				feito: [],
+			};
 
 			const w = await f.lerWindows();
 			const escolhidos: { nome: string; ops: Op[] }[] = [];
 			for (const id of prefs.ajustes) {
 				const d = definicao(id);
+				// Esse muda o jogo, e não o Windows. É feito no fim.
+				if (d.prioridade) continue;
 				if (!existe(d, w) || estaPronto(d, w) || d.reiniciar) continue;
 				if (d.precisaAdmin && !f.administrador) {
 					avisos.push(`${d.nome}: precisa do app aberto como administrador`);
@@ -166,6 +186,7 @@ export function criarModoJogo(f: FerramentasJogo) {
 			if (baixar.length)
 				for (const x of await f.programas('baixar', baixar))
 					if (x.fez) nova.feito.push(`${nomeDe(regras, x.caminho)} com menos prioridade`);
+			await acelerar(nova, prefs);
 			// Um por um, gravando depois de cada, para reabrir exatamente o que foi fechado.
 			for (const p of fechar) {
 				const [x] = await f.programas('fechar', [p.caminho]);
@@ -184,6 +205,21 @@ export function criarModoJogo(f: FerramentasJogo) {
 			});
 			return estado();
 		});
+
+	/** Prioridade alta para o jogo, se a pessoa escolheu e já há um jogo aberto. */
+	async function acelerar(s: Sessao, prefs: Preferencias) {
+		const jogo = jogando?.jogo ?? s.jogo;
+		if (!jogo || s.acelerado || !prefs.ajustes.includes('prioridade-jogo')) return;
+		s.acelerado = jogo.caminho;
+		arqSessao.gravar(s);
+		const [x] = await f.programas('acelerar', [jogo.caminho]);
+		if (x?.fez) s.feito.push(`${jogo.nome} com prioridade alta`);
+		else {
+			s.acelerado = null;
+			if (x?.erro) avisos.push(`${jogo.nome} não aceitou a prioridade alta: ${x.erro}`);
+		}
+		arqSessao.gravar(s);
+	}
 
 	const desligar = () =>
 		emFila(async () => {
@@ -204,6 +240,11 @@ export function criarModoJogo(f: FerramentasJogo) {
 	const nomeDe = (r: RegraPrograma[], c: string) => r.find((x) => x.caminho === c)?.nome ?? c;
 
 	async function comecou(atual: NonNullable<typeof jogando>) {
+		await f.abriu?.(atual.jogo).catch((erro: unknown) => registrarErro('jogo aberto', erro));
+		if (sessao)
+			await emFila(async () => {
+				if (sessao) await acelerar(sessao, arqPreferencias.ler());
+			});
 		if (f.config().modoJogoSozinho) {
 			if (sessao) return;
 			const { feito } = await ligar(f.config().minutosJogo);

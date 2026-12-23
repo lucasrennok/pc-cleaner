@@ -1,4 +1,4 @@
-# Remove (acao=remover) ou devolve (acao=devolver) itens do registro.
+# Remove (acao=remover), devolve (acao=devolver) ou liga e desliga (acao=alternar) itens do registro.
 # Ao remover, confere de novo se o alvo sumiu e devolve em "dados" o que precisa para desfazer.
 param([string]$Entrada, [string]$Saida)
 . "$PSScriptRoot\comum.ps1"
@@ -72,12 +72,22 @@ function Remover($i) {
             $k = Get-Item $chaveFirewall -ErrorAction Stop
             $regra = [string]$k.GetValue($i.chave)
             if ($regra -notmatch '\|App=([^|]+)\|') { throw 'A regra ja nao existe' }
-            Exigir-Sumiu $Matches[1]
+            if (-not $i.forcar) { Exigir-Sumiu $Matches[1] }
             Remove-NetFirewallRule -Name $i.chave -ErrorAction Stop
             return @{ tipo = 'firewall'; nome = $i.chave; regra = $regra }
         }
         default { throw 'Tipo desconhecido' }
     }
+}
+
+# Liga ou desliga um item da inicializacao do mesmo jeito que o Gerenciador de Tarefas: o item continua la.
+# O primeiro byte diz se vale (2 ligado, 3 desligado), e os ultimos oito, quando foi desligado.
+function Alternar($i) {
+    if ($chavesAprovadas.Values -notcontains $i.chave) { throw 'Chave invalida' }
+    if (-not (Test-Path -LiteralPath $i.chave)) { New-Item -Path $i.chave -Force -ErrorAction Stop | Out-Null }
+    $v = New-Object byte[] 12
+    if ($i.ativar) { $v[0] = 2 } else { $v[0] = 3; [BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTime()).CopyTo($v, 4) }
+    New-ItemProperty -LiteralPath $i.chave -Name $i.nome -Value $v -PropertyType Binary -Force -ErrorAction Stop | Out-Null
 }
 
 function Devolver($d) {
@@ -111,7 +121,8 @@ function Devolver($d) {
 
 $r = @(foreach ($i in $e.itens) {
     try {
-        if ($e.acao -eq 'devolver') { Devolver $i; [pscustomobject]@{ ok = $true; erro = $null; dados = $null } }
+        if ($e.acao -eq 'alternar') { Alternar $i; [pscustomobject]@{ ok = $true; erro = $null; dados = $null } }
+        elseif ($e.acao -eq 'devolver') { Devolver $i; [pscustomobject]@{ ok = $true; erro = $null; dados = $null } }
         else { [pscustomobject]@{ ok = $true; erro = $null; dados = (Remover $i) } }
     }
     catch { [pscustomobject]@{ ok = $false; erro = $_.Exception.Message; dados = $null } }

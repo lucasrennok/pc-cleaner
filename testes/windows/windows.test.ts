@@ -26,13 +26,28 @@ after(() => fs.rmSync(pasta, { recursive: true, force: true }));
 test('cada script de leitura responde no formato que o app espera', opcoes, async (t) => {
 	const formatos: Record<string, string[]> = {
 		programas: ['programas', 'loja', 'usos'],
-		rede: ['roteador', 'adaptador', 'dns', 'blindado', 'conexoes'],
+		rede: ['cortes', 'roteador', 'adaptador', 'dns', 'blindado', 'conexoes'],
 		'firewall-ler': ['regras', 'perfis', 'outros'],
 		seguranca: ['windows', 'firewallDesligado', 'hosts', 'portas'],
 		retrato: ['programas', 'inicializacao', 'servicos', 'tarefas', 'defesas', 'portas'],
 		hardware: ['pc', 'placaMae', 'bios', 'windows', 'processadores', 'pentes', 'videos', 'telas', 'discos'],
 		drivers: ['drivers', 'problemas', 'novos', 'reclamacoes', 'falhas'],
-		privacidade: ['usos', 'processos', 'programas', 'filtros', 'ganchos', 'senhasDoWindows', 'login', 'conexoes'],
+		privacidade: [
+			'usos',
+			'processos',
+			'programas',
+			'filtros',
+			'ganchos',
+			'senhasDoWindows',
+			'login',
+			'conexoes',
+			'capturas',
+			'scripts',
+			'injetadas',
+		],
+		vigiados: ['drivers', 'assinaturas', 'secureBoot', 'modoDeTeste'],
+		estabilidade: ['abertos', 'memoriaVirtual', 'discos'],
+		aparelhos: ['roteador', 'vizinhos', 'nomes', 'respondem', 'upnp'],
 		problemas: ['secureBoot', 'certificados', 'drivers', 'clevo'],
 	};
 	for (const [nome, campos] of Object.entries(formatos))

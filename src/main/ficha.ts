@@ -147,6 +147,13 @@ export function dicasDoHardware(h: HardwareBruto): Dica[] {
 				texto: 'Mude em Configurações, Sistema, Tela, Configurações de vídeo avançadas. É a melhoria mais fácil de notar.',
 				tom: 'atencao',
 			});
+	const hz = Math.max(0, ...telas(h).map((t) => Math.max(t.hz, t.maximo)));
+	if (hz >= 60)
+		dicas.push({
+			nome: `Limite o FPS em ${hz - 3}, um pouco abaixo dos ${hz} Hz da tela`,
+			texto: `Quadros a mais que a tela não mostra só esquentam o PC. Com o limite, a temperatura cai e o jogo fica mais constante. Faça nas opções do jogo${lista(h.videos).some((v) => /nvidia/i.test(v.nome)) ? ' ou no Painel de Controle da NVIDIA, Gerenciar as configurações em 3D, Taxa máxima de quadros' : ''}.`,
+			tom: 'info',
+		});
 	if (pentes.length === 1)
 		dicas.push({
 			nome: 'Só um pente de memória',

@@ -24,11 +24,22 @@ const TAREFAS: Record<TarefaVigia, [string, string]> = {
 		'Espiões e controle remoto',
 		'Programa que usa a câmera ou o microfone pela primeira vez, controle remoto, mineração e o que se prende ao teclado.',
 	],
+	integridade: [
+		'Arquivos do sistema',
+		'Uma vez por dia, compara com a última verificação da aba Integridade. Começa depois da sua primeira verificação lá.',
+	],
+	aparelhos: [
+		'Aparelhos novos na rede',
+		'Avisa quando aparece alguém que nunca tinha entrado. Começa depois da sua primeira procura, na aba Rede.',
+	],
 	vazamentos: [
 		'Vazamentos de dados',
 		'Uma vez por semana, confere os e-mails da aba Senhas. As senhas só são conferidas se estiverem abertas.',
 	],
-	atualizacoes: ['Atualizações importantes', 'Uma vez por dia, ou a cada 12 horas no ritmo contínuo.'],
+	atualizacoes: [
+		'Atualizações do Windows e dos programas',
+		'Uma vez por dia, ou a cada 12 horas no ritmo contínuo. A versão do próprio PC Cleaner é em Configurações.',
+	],
 };
 
 const quando = (ms: number) => new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });

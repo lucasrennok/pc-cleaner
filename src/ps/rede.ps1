@@ -8,6 +8,8 @@ Gravar-Saida $Saida ([pscustomobject]@{
     adaptador = [string]$rota.InterfaceAlias
     dns = @((Get-DnsClientServerAddress -InterfaceIndex $rota.InterfaceIndex -AddressFamily IPv4).ServerAddresses)
     blindado = [bool]@(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { "$($_.AllowInboundRules)" -eq 'False' }).Count
+    # Os cortes que o app fez: nome da regra e programa
+    cortes = @($k = Get-Item $chaveFirewall; if ($k) { foreach ($n in $k.GetValueNames()) { if ($n -like 'PCCleaner-*' -and [string]$k.GetValue($n) -match '\|App=([^|]+)\|') { [pscustomobject]@{ regra = $n; caminho = $Matches[1] } } } })
     conexoes = @(Get-NetTCPConnection | ForEach-Object {
         $p = $processos[[int]$_.OwningProcess]
         [pscustomobject]@{ local = $_.LocalAddress; porta = [int]$_.LocalPort; remoto = $_.RemoteAddress; portaRemota = [int]$_.RemotePort; estado = [string]$_.State

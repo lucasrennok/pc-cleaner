@@ -1,10 +1,11 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { EstadoCofre, OpcoesSenha, Senha, SenhaNova } from '../compartilhado/tipos.ts';
+import type { CofreAntigo, EstadoCofre, OpcoesSenha, Senha, SenhaNova } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
-import { gravarInteiro } from './guardar.ts';
+import { gravarInteiro, lerAte } from './guardar.ts';
 import { chaveDaConta, chaveSemSenha, type ContaImportada } from './importar-senhas.ts';
+import { Esperado } from './log.ts';
 
 // As senhas ficam cifradas com AES-256-GCM por uma chave aleatória. Essa chave também fica cifrada, por outra
 // que o scrypt calcula a partir da senha mestra. Trocar a senha mestra troca só o segundo cadeado.
@@ -97,6 +98,9 @@ export function ehFraca(senha: string): boolean {
 	return senha.length < 10 || diferentes < 6 || (tipos < 3 && senha.length < 16) || /^(.)\1+$|1234|qwert|senha|password|abcd/i.test(senha);
 }
 
+const DIA = 86_400_000;
+/** Quanto tempo o cofre esquecido espera a pessoa lembrar a senha. */
+export const GUARDAR_ANTIGO = 30 * DIA;
 const texto = (v: unknown, limite: number) => (typeof v === 'string' ? v : '').slice(0, limite);
 const ehCaixa = (c: unknown): c is Caixa =>
 	typeof c === 'object' && c !== null && ['iv', 'marca', 'dados'].every((k) => typeof (c as Record<string, unknown>)[k] === 'string');
@@ -119,7 +123,16 @@ function conferirArquivo(bruto: unknown): Arquivo {
 	return a;
 }
 
-export function criarCofre(minutosTrancar: () => number, agora: () => number = Date.now, forca = FORCA) {
+/** 50 MB é muito mais do que qualquer cópia de verdade. */
+const MAIOR_COPIA = 50 * 1024 * 1024;
+
+export function criarCofre(
+	minutosTrancar: () => number,
+	agora: () => number = Date.now,
+	forca = FORCA,
+	/** Chamado sempre que tranca, por botão ou por falta de uso. */
+	aoTrancar: () => void = () => {},
+) {
 	const arquivo = () => path.join(pastas.dados, 'senhas.cofre');
 	let aberto: { chave: Buffer; itens: Item[] } | null = null;
 	let codigo: string | null = null;
@@ -132,17 +145,19 @@ export function criarCofre(minutosTrancar: () => number, agora: () => number = D
 	const ler = () => conferirArquivo(JSON.parse(fs.readFileSync(arquivo(), 'utf8')));
 
 	function trancar() {
-		aberto?.chave.fill(0);
+		if (!aberto) return;
+		aberto.chave.fill(0);
 		aberto = null;
+		aoTrancar();
 	}
 	const estaAberto = () => {
 		if (aberto && agora() - ultimoUso > minutosTrancar() * 60_000) trancar();
 		return aberto !== null;
 	};
-	/** Toda operação com senhas passa por aqui: tranca sozinho por falta de uso e renova o prazo. */
-	function exigir() {
+	/** Toda operação com senhas passa por aqui: tranca sozinho por falta de uso. Só o que a pessoa faz renova o prazo. */
+	function exigir(renovar = true) {
 		if (!estaAberto()) throw new Error('As senhas estão trancadas. Digite a senha mestra.');
-		ultimoUso = agora();
+		if (renovar) ultimoUso = agora();
 		return aberto!;
 	}
 
@@ -151,8 +166,8 @@ export function criarCofre(minutosTrancar: () => number, agora: () => number = D
 		gravarInteiro(arquivo(), JSON.stringify(a));
 	}
 	const cifrarItens = (chave: Buffer, itens: Item[]) => fechar(chave, Buffer.from(JSON.stringify(itens)), 'itens');
-	function guardarItens(itens: Item[]) {
-		const c = exigir();
+	function guardarItens(itens: Item[], renovar = true) {
+		const c = exigir(renovar);
 		gravar({ ...ler(), itens: cifrarItens(c.chave, itens) });
 		c.itens = itens;
 	}
@@ -161,11 +176,100 @@ export function criarCofre(minutosTrancar: () => number, agora: () => number = D
 		return { scrypt: s, chave: fechar(await derivar(senha, s), chave, 'chave') };
 	}
 
+	/** Guarda só o que ainda não está aqui. Nada do que já existe sai ou muda de senha, e repetir não duplica. */
+	function importar(contas: (ContaImportada & { mudadaEm?: number })[]) {
+		const { itens } = exigir();
+		const porChave = new Map(itens.map((i) => [chaveDaConta(i), i]));
+		const conhecidas = new Set(itens.map(chaveSemSenha));
+		const novas: Item[] = [];
+		const comNotas = new Map<string, string>();
+		let iguais = 0;
+		let comOutraSenha = 0;
+		for (const { mudadaEm, ...c } of contas) {
+			const k = chaveDaConta(c);
+			const igual = porChave.get(k);
+			if (igual) {
+				iguais++;
+				// A anotação é a única coisa que uma conta igual pode ter a mais.
+				if (!igual.notas && c.notas && itens.includes(igual)) comNotas.set(igual.id, c.notas);
+				continue;
+			}
+			if (conhecidas.has(chaveSemSenha(c))) comOutraSenha++;
+			const nova: Item = { id: randomUUID(), ...c, mudadaEm: mudadaEm ?? agora(), vazada: null };
+			porChave.set(k, nova);
+			novas.push(nova);
+		}
+		if (novas.length || comNotas.size)
+			guardarItens([...itens.map((i) => (comNotas.has(i.id) ? { ...i, notas: comNotas.get(i.id)! } : i)), ...novas]);
+		return { iguais, importadas: novas.length, comOutraSenha };
+	}
+
+	/** Tenta a senha em um arquivo. Os erros contam juntos, no arquivo daqui ou em uma cópia. */
+	async function abrirChave(a: Arquivo, senha: string): Promise<Buffer> {
+		if (agora() < esperarAte) throw new Error(`Muitas tentativas. Espere ${Math.ceil((esperarAte - agora()) / 1000)} segundos.`);
+		if (tentando) throw new Error('Ainda conferindo a tentativa anterior');
+		tentando = true;
+		try {
+			const k = await derivar(arrumar(texto(senha, 1000)), a.scrypt);
+			try {
+				const chave = abrir(k, a.chave, 'chave');
+				erros = 0;
+				return chave;
+			} catch {
+				// A partir do quinto erro, a espera dobra: 30 s, 1 min, 2 min... até 1 hora.
+				if (++erros >= 5) esperarAte = agora() + Math.min(3600, 30 * 2 ** (erros - 5)) * 1000;
+				throw new Esperado('Senha mestra errada');
+			} finally {
+				k.fill(0);
+			}
+		} finally {
+			tentando = false;
+		}
+	}
+	const lerItens = (chave: Buffer, a: Arquivo) => JSON.parse(abrir(chave, a.itens, 'itens').toString('utf8')) as Item[];
+
+	function lerCopia(origem: string): Arquivo {
+		let bruto: unknown;
+		try {
+			bruto = JSON.parse(lerAte(origem, MAIOR_COPIA));
+		} catch {
+			throw new Error('O arquivo não é uma cópia de senhas do PC Cleaner');
+		}
+		return conferirArquivo(bruto);
+	}
+
+	// ---------- Cofres de senhas mestras esquecidas ----------
+	// Continuam cifrados com a senha antiga, que o app não sabe. Só servem para quem lembrar dela.
+
+	const pastaAntigos = () => path.join(pastas.dados, 'cofres-antigos');
+	const NOME_ANTIGO = /^(\d{1,15})\.cofre$/;
+	/** Apaga os vencidos e devolve os outros. */
+	function antigos(): CofreAntigo[] {
+		if (!fs.existsSync(pastaAntigos())) return [];
+		return fs
+			.readdirSync(pastaAntigos())
+			.flatMap((n) => {
+				const quando = Number(NOME_ANTIGO.exec(n)?.[1]);
+				if (!quando) return [];
+				if (agora() - quando > GUARDAR_ANTIGO) {
+					fs.rmSync(path.join(pastaAntigos(), n), { force: true });
+					return [];
+				}
+				return [{ id: String(quando), guardadoEm: quando, venceEm: quando + GUARDAR_ANTIGO }];
+			})
+			.sort((a, b) => b.guardadoEm - a.guardadoEm);
+	}
+	function arquivoAntigo(id: string) {
+		if (!antigos().some((a) => a.id === id)) throw new Esperado('Esse cofre não está mais guardado');
+		return path.join(pastaAntigos(), `${id}.cofre`);
+	}
+
 	const estado = (): EstadoCofre => ({
 		novo: !existe(),
 		aberto: estaAberto(),
 		gerada: existe() && ler().gerada,
 		espera: Math.max(0, Math.ceil((esperarAte - agora()) / 1000)),
+		antigos: antigos(),
 	});
 	const achar = (id: string) => {
 		const i = exigir().itens.find((x) => x.id === id);
@@ -195,27 +299,11 @@ export function criarCofre(minutosTrancar: () => number, agora: () => number = D
 			return estado();
 		},
 		async abrir(senha: string) {
-			if (agora() < esperarAte) throw new Error(`Muitas tentativas. Espere ${Math.ceil((esperarAte - agora()) / 1000)} segundos.`);
-			if (tentando) throw new Error('Ainda conferindo a tentativa anterior');
-			tentando = true;
-			try {
-				const a = ler();
-				const k = await derivar(arrumar(texto(senha, 1000)), a.scrypt);
-				let chave: Buffer;
-				try {
-					chave = abrir(k, a.chave, 'chave');
-				} catch {
-					// A partir do quinto erro, a espera dobra: 30 s, 1 min, 2 min... até 1 hora.
-					if (++erros >= 5) esperarAte = agora() + Math.min(3600, 30 * 2 ** (erros - 5)) * 1000;
-					throw new Error('Senha mestra errada');
-				}
-				aberto = { chave, itens: JSON.parse(abrir(chave, a.itens, 'itens').toString('utf8')) as Item[] };
-				erros = 0;
-				ultimoUso = agora();
-				return estado();
-			} finally {
-				tentando = false;
-			}
+			const a = ler();
+			const chave = await abrirChave(a, senha);
+			aberto = { chave, itens: lerItens(chave, a) };
+			ultimoUso = agora();
+			return estado();
 		},
 		async trocar(nova: string, repetida: string) {
 			const { chave } = exigir();
@@ -227,8 +315,25 @@ export function criarCofre(minutosTrancar: () => number, agora: () => number = D
 			fs.rmSync(`${arquivo()}.anterior`, { force: true });
 			return estado();
 		},
-		listar(): Senha[] {
-			const { itens } = exigir();
+		/** Sem a senha mestra não há como abrir o cofre. Tira ele do caminho para a pessoa começar outro, vazio. */
+		esquecer(guardar: boolean) {
+			if (!existe()) throw new Esperado('Ainda não há senha mestra neste PC');
+			trancar();
+			if (guardar) {
+				fs.mkdirSync(pastaAntigos(), { recursive: true });
+				fs.renameSync(arquivo(), path.join(pastaAntigos(), `${agora()}.cofre`));
+			} else fs.rmSync(arquivo());
+			fs.rmSync(`${arquivo()}.anterior`, { force: true });
+			codigo = null;
+			return estado();
+		},
+		apagarAntigo(id: string) {
+			fs.rmSync(arquivoAntigo(id));
+			return estado();
+		},
+		arquivoAntigo,
+		listar(renovar = true): Senha[] {
+			const { itens } = exigir(renovar);
 			return itens
 				.map(({ senha, vazada, ...i }) => ({
 					...i,
@@ -261,35 +366,20 @@ export function criarCofre(minutosTrancar: () => number, agora: () => number = D
 		excluir(id: string) {
 			achar(id);
 			guardarItens(exigir().itens.filter((x) => x.id !== id));
+			// A versão anterior do arquivo ainda teria a conta excluída.
+			fs.rmSync(`${arquivo()}.anterior`, { force: true });
 		},
-		/** Guarda só o que ainda não está aqui. Repetir a importação não duplica nada. */
-		importar(contas: ContaImportada[]) {
-			const { itens } = exigir();
-			const chaves = new Set(itens.map(chaveDaConta));
-			const conhecidas = new Set(itens.map(chaveSemSenha));
-			const novas: Item[] = [];
-			let iguais = 0;
-			let comOutraSenha = 0;
-			for (const c of contas) {
-				const k = chaveDaConta(c);
-				if (chaves.has(k)) {
-					iguais++;
-					continue;
-				}
-				chaves.add(k);
-				if (conhecidas.has(chaveSemSenha(c))) comOutraSenha++;
-				novas.push({ id: randomUUID(), ...c, mudadaEm: agora(), vazada: null });
-			}
-			if (novas.length) guardarItens([...itens, ...novas]);
-			return { iguais, importadas: novas.length, comOutraSenha };
-		},
+		importar,
 		/** Pergunta de cada senha se ela já vazou. Se o cofre trancar no meio, para. */
-		async conferirVazadas(vezes: (senha: string) => Promise<number>) {
+		async conferirVazadas(vezes: (senha: string) => Promise<number>, renovar = true) {
 			const resultado = new Map<string, number>();
-			for (const senha of new Set(exigir().itens.map((i) => i.senha))) resultado.set(senha, await vezes(senha));
-			const { itens } = exigir();
-			guardarItens(itens.map((i) => ({ ...i, vazada: resultado.get(i.senha) ?? i.vazada ?? null })));
-			return exigir()
+			for (const senha of new Set(exigir(renovar).itens.map((i) => i.senha))) resultado.set(senha, await vezes(senha));
+			const { itens } = exigir(renovar);
+			guardarItens(
+				itens.map((i) => ({ ...i, vazada: resultado.get(i.senha) ?? i.vazada ?? null })),
+				renovar,
+			);
+			return exigir(renovar)
 				.itens.filter((i) => i.vazada)
 				.map((i) => i.nome);
 		},
@@ -297,15 +387,39 @@ export function criarCofre(minutosTrancar: () => number, agora: () => number = D
 			exigir();
 			fs.copyFileSync(arquivo(), destino);
 		},
-		/** Troca o arquivo atual por uma cópia. O atual fica guardado ao lado. */
-		usarCopia(origem: string) {
-			if (existe()) exigir();
-			const copia = conferirArquivo(JSON.parse(fs.readFileSync(origem, 'utf8')));
-			if (existe()) fs.copyFileSync(arquivo(), `${arquivo()}.${agora()}`);
-			gravarInteiro(arquivo(), JSON.stringify(copia));
+		/** Só para um PC sem nenhuma senha guardada: a cópia passa a ser o arquivo daqui. */
+		adotarCopia(origem: string) {
+			if (existe()) throw new Error('Já há senhas neste PC. Abra as suas e junte a cópia.');
+			gravarInteiro(arquivo(), JSON.stringify(lerCopia(origem)));
 			codigo = null;
-			trancar();
 			return estado();
+		},
+		/** Soma as contas de uma cópia às daqui. Devolve null se a cópia tem outra senha mestra e ela não foi dita. */
+		async juntarCopia(origem: string, senha: string | null) {
+			const { chave } = exigir();
+			const copia = lerCopia(origem);
+			let itens: Item[];
+			try {
+				// Uma cópia feita deste mesmo arquivo abre com a chave que já está aqui.
+				itens = lerItens(chave, copia);
+			} catch {
+				if (senha === null) return null;
+				const outra = await abrirChave(copia, senha);
+				itens = lerItens(outra, copia);
+				outra.fill(0);
+			}
+			const contas = (Array.isArray(itens) ? itens : []).flatMap((i) => {
+				const c = {
+					nome: texto(i?.nome, 200).trim(),
+					site: texto(i?.site, 500).trim(),
+					usuario: texto(i?.usuario, 300).trim(),
+					senha: texto(i?.senha, 1000),
+					notas: texto(i?.notas, 5000),
+					mudadaEm: Number.isFinite(i?.mudadaEm) ? i.mudadaEm : agora(),
+				};
+				return c.nome && c.senha ? [c] : [];
+			});
+			return importar(contas);
 		},
 	};
 }

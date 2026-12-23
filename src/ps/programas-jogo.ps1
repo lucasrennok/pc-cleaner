@@ -23,6 +23,8 @@ Gravar-Saida $Saida @(foreach ($c in @($e.caminhos)) {
             'abrir' { if ($ps) { $fez = $false } elseif ([IO.File]::Exists($c)) { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$c`"" -ErrorAction Stop } else { throw 'O programa nao existe mais' } }
             'baixar' { if (-not $ps) { $fez = $false }; foreach ($p in $ps) { if ([string]$p.PriorityClass -eq 'Normal') { $p.PriorityClass = 'Idle' } } }
             'normalizar' { foreach ($p in $ps) { if ([string]$p.PriorityClass -eq 'Idle') { $p.PriorityClass = 'Normal' } } }
+            'acelerar' { if (-not $ps) { $fez = $false }; foreach ($p in $ps) { if ([string]$p.PriorityClass -eq 'Normal') { $p.PriorityClass = 'High' } } }
+            'desacelerar' { foreach ($p in $ps) { if ([string]$p.PriorityClass -eq 'High') { $p.PriorityClass = 'Normal' } } }
             default { throw 'Acao desconhecida' }
         }
     }

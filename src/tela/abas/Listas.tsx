@@ -1,4 +1,4 @@
-import { Power, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { plural } from '../../compartilhado/formato.ts';
 import type { TipoRegistro } from '../../compartilhado/tipos.ts';
@@ -18,23 +18,34 @@ import {
 import { useLoja } from '../loja.tsx';
 
 export function Inicializacao() {
-	const { dados, mudar, estado } = useLoja();
-	const [confirmando, setConfirmando] = useState<string[] | null>(null);
+	const { dados, mudar, mudando, estado } = useLoja();
+	const [removendo, setRemovendo] = useState<string[] | null>(null);
 	const itens = dados.inicializacao ?? [];
 	const pode = (i: (typeof itens)[number]) =>
-		(!i.precisaAdmin || estado.administrador) && (i.risco !== 'protegido' || estado.config.mostrarProtegidos);
+		(!i.precisaAdmin || estado.administrador || estado.demonstracao) && (i.risco !== 'protegido' || estado.config.mostrarProtegidos);
 	const sel = useSelecao(itens.filter(pode).map((i) => i.id));
+	const marcados = itens.filter((i) => sel.tem(i.id));
 	const sobras = itens.filter((i) => !i.existe);
 	const o = useOrdem(itens, {
 		nome: (i) => i.nome,
 		origem: (i) => i.origem,
 		situacao: (i) => (i.resto ? 'Sobra' : i.ativo ? 'Ativado' : 'Desativado'),
 	});
+	const alternar = (ids: string[], ativar: boolean) =>
+		void mudar(
+			ativar ? 'Ativando' : 'Desativando',
+			() => api.mudarInicializacao(ids, ativar),
+			(r) =>
+				ativar
+					? plural(r.feitos, 'programa volta a abrir com o Windows', 'programas voltam a abrir com o Windows')
+					: plural(r.feitos, 'programa não abre mais com o Windows', 'programas não abrem mais com o Windows'),
+			'inicializacao',
+		);
 	return (
 		<>
 			<Cabecalho
 				titulo="Inicialização"
-				texto="O mesmo que a aba Inicializar do Gerenciador de Tarefas, com as sobras de programas removidos. Desativar não desinstala."
+				texto="O que abre junto com o Windows. Desativar deixa na lista, para ativar quando quiser. Remover tira da lista. Nenhum dos dois desinstala."
 				chaves={['inicializacao']}
 			/>
 			<PedirAdmin quando={itens.some((i) => i.precisaAdmin)} />
@@ -86,9 +97,14 @@ export function Inicializacao() {
 								</td>
 								<td>{i.origem}</td>
 								<td>{i.resto ? '' : i.ativo ? 'Ativado' : <span className="fraco">Desativado</span>}</td>
-								<td className="direita">
-									<button className="botao" disabled={!pode(i)} onClick={() => setConfirmando([i.id])}>
-										{i.existe ? 'Desativar' : 'Remover'}
+								<td className="direita acoes-linha">
+									{!i.resto && (i.ativo || i.existe) && (
+										<button className="botao" disabled={!pode(i) || !!mudando} onClick={() => alternar([i.id], !i.ativo)}>
+											{i.ativo ? 'Desativar' : 'Ativar'}
+										</button>
+									)}
+									<button className="botao" disabled={!pode(i) || !!mudando} onClick={() => setRemovendo([i.id])}>
+										Remover
 									</button>
 								</td>
 							</tr>
@@ -98,28 +114,60 @@ export function Inicializacao() {
 			</Conteudo>
 			<BarraSelecao
 				texto={sel.ids.length ? plural(sel.ids.length, 'programa marcado', 'programas marcados') : null}
-				acao="Desativar"
-				icone={<Power size={16} />}
+				acao="Remover"
+				icone={<Trash2 size={16} />}
 				aoLimpar={sel.limpar}
-				aoAgir={() => setConfirmando(sel.ids)}
-			/>
-			{confirmando && (
+				aoAgir={() => setRemovendo(sel.ids)}
+			>
+				{marcados.some((i) => !i.resto && i.ativo) && (
+					<button
+						className="botao"
+						disabled={!!mudando}
+						onClick={() =>
+							alternar(
+								marcados.filter((i) => !i.resto && i.ativo).map((i) => i.id),
+								false,
+							)
+						}
+					>
+						Desativar
+					</button>
+				)}
+				{marcados.some((i) => !i.resto && i.existe && !i.ativo) && (
+					<button
+						className="botao"
+						disabled={!!mudando}
+						onClick={() =>
+							alternar(
+								marcados.filter((i) => !i.resto && i.existe && !i.ativo).map((i) => i.id),
+								true,
+							)
+						}
+					>
+						Ativar
+					</button>
+				)}
+			</BarraSelecao>
+			{removendo && (
 				<Dialogo
-					titulo={`Desativar ${plural(confirmando.length, 'programa', 'programas')} na inicialização?`}
-					confirmar="Desativar"
-					aoFechar={() => setConfirmando(null)}
+					titulo={`Remover ${plural(removendo.length, 'programa', 'programas')} da inicialização?`}
+					confirmar="Remover com backup"
+					aoFechar={() => setRemovendo(null)}
 					aoConfirmar={() =>
 						void mudar(
-							'Desativando',
-							() => api.desativarInicializacao(confirmando),
-							(r) => plural(r.feitos, 'programa desativado', 'programas desativados'),
+							'Removendo da inicialização',
+							() => api.removerInicializacao(removendo),
+							(r) => plural(r.feitos, 'programa removido da inicialização', 'programas removidos da inicialização'),
 							'inicializacao',
 							'backups',
 						)
 					}
 				>
-					<ListaConfirmacao itens={itens.filter((i) => confirmando.includes(i.id)).map((i) => ({ nome: i.nome }))} />
-					<p>Eles continuam instalados e você abre quando quiser. Para voltar atrás, restaure o backup.</p>
+					<ListaConfirmacao itens={itens.filter((i) => removendo.includes(i.id)).map((i) => ({ nome: i.nome }))} />
+					<p>
+						Sai da lista e não abre mais com o Windows. O programa continua instalado. Para voltar, restaure o backup. Se só quer que pare
+						de abrir por enquanto, use Desativar.
+					</p>
 				</Dialogo>
 			)}
 		</>

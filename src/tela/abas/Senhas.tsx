@@ -1,12 +1,12 @@
 import { Check, Copy, Dices, Eye, EyeOff, FileDown, LockKeyhole, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { plural } from '../../compartilhado/formato.ts';
-import type { OpcoesSenha, ResultadoImportacao, Senha, SenhaNova } from '../../compartilhado/tipos.ts';
+import type { OpcoesSenha, ResultadoCopia, ResultadoImportacao, Senha, SenhaNova } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
 import { Busca, Cabecalho, Dialogo, Etiqueta, Janela, useOrdem } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
 import { Vazamentos } from './Vazamentos.tsx';
-import { CampoSenha, PortaSenha, TrocarSenhaMestra } from '../SenhaMestra.tsx';
+import { CampoSenha, CofresAntigos, PortaSenha, TrocarSenhaMestra } from '../SenhaMestra.tsx';
 
 const VAZIA: SenhaNova = { nome: '', usuario: '', site: '', notas: '', senha: '' };
 
@@ -183,6 +183,34 @@ function Lista() {
 			setImportado(r);
 			ler();
 		}, falhou);
+	const [pedindo, setPedindo] = useState<{ arquivo: string; erro: string } | null>(null);
+	const [senhaCopia, setSenhaCopia] = useState('');
+	const mostrarCopia = (r: ResultadoCopia | null) => {
+		if (!r) return;
+		if (r.situacao === 'adotada') return mudarCofre(r.estado);
+		if (r.situacao === 'senha') return setPedindo({ arquivo: r.arquivo, erro: '' });
+		setPedindo(null);
+		avisar({
+			tipo: 'certo',
+			titulo: r.importadas ? plural(r.importadas, 'conta somada às suas', 'contas somadas às suas') : 'Nenhuma conta nova na cópia',
+			linhas: [
+				...(r.iguais ? [plural(r.iguais, 'já estava aqui igual e não foi repetida', 'já estavam aqui iguais e não foram repetidas')] : []),
+				...(r.comOutraSenha
+					? [`${plural(r.comOutraSenha, 'já existia', 'já existiam')} aqui com outra senha. As duas ficaram, para você ver qual vale.`]
+					: []),
+			],
+		});
+		ler();
+	};
+	const abrirCopia = async (e: FormEvent) => {
+		e.preventDefault();
+		try {
+			mostrarCopia(await api.juntarCopiaCofre(senhaCopia));
+		} catch (x) {
+			setPedindo((p) => p && { ...p, erro: (x as Error).message });
+		}
+		setSenhaCopia('');
+	};
 	const conferir = async () => {
 		setConferindo(true);
 		try {
@@ -205,6 +233,7 @@ function Lista() {
 
 	return (
 		<>
+			<CofresAntigos aoRecuperar={ler} />
 			{cofre?.gerada && (
 				<div className="nota">
 					<p>A sua senha mestra ainda é o código que o app sorteou. Ela é muito forte, mas você pode trocar por uma que consiga lembrar.</p>
@@ -273,15 +302,40 @@ function Lista() {
 				</div>
 				<div className="campo">
 					<span>
-						<strong>Usar uma cópia</strong>
-						<p>Troca as senhas daqui pelas do arquivo. As de agora ficam guardadas na pasta do app.</p>
+						<strong>Juntar uma cópia</strong>
+						<p>
+							Soma as contas de uma cópia do PC Cleaner às daqui. Nenhuma senha sua é trocada, e contas idênticas não são repetidas. Para
+							trazer do navegador, use Importar do navegador, no alto.
+						</p>
 					</span>
-					<button className="botao" onClick={() => void api.usarCopiaCofre().then((e) => e && mudarCofre(e), falhou)}>
+					<button className="botao" onClick={() => void api.usarCopiaCofre().then(mostrarCopia, falhou)}>
 						Escolher arquivo
 					</button>
 				</div>
 			</section>
 
+			{pedindo && (
+				<Janela titulo="Esta cópia tem outra senha mestra" aoFechar={() => setPedindo(null)}>
+					<form className="dialogo-corpo" onSubmit={(e) => void abrirCopia(e)}>
+						<p>Digite a senha mestra que valia quando a cópia foi feita. Ela só abre o arquivo: a sua senha daqui continua a mesma.</p>
+						<p className="caminho">{pedindo.arquivo}</p>
+						<CampoSenha rotulo="Senha mestra da cópia" valor={senhaCopia} aoMudar={setSenhaCopia} foco />
+						{pedindo.erro && (
+							<p className="texto-perigo" role="alert">
+								{pedindo.erro}
+							</p>
+						)}
+						<div className="acoes">
+							<button type="button" className="botao" onClick={() => setPedindo(null)}>
+								Cancelar
+							</button>
+							<button className="botao principal" disabled={!senhaCopia}>
+								Abrir e juntar
+							</button>
+						</div>
+					</form>
+				</Janela>
+			)}
 			{importando && (
 				<Dialogo
 					titulo="Importar senhas do navegador"
