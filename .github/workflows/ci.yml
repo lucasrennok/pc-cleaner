@@ -35,6 +35,8 @@ jobs:
         run: npm run test:scripts
       - name: Caos, com falhas sorteadas
         run: npm run test:caos
+      - name: Invasores
+        run: npm run test:invasores
         env:
           CAOS_RODADAS: 1000
       - name: Telas
@@ -68,5 +70,6 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm test
+      - run: npm run test:invasores
       - name: Scripts no PowerShell 5.1
         run: npm run test:windows

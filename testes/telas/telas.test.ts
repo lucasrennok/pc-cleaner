@@ -409,6 +409,16 @@ test('menu: cada parte recolhe, guarda a escolha e não esconde a aba aberta', a
 	await item('Firewall').waitFor();
 });
 
+test('backups: o que mexe no sistema e não tem prova pede para conferir antes', async () => {
+	await aba('Backups');
+	await w.locator('section').filter({ hasText: 'Limpeza de 4 itens' }).getByRole('button', { name: 'Restaurar' }).first().click();
+	const caixa = w.locator('dialog').getByRole('checkbox', { name: /confio/ });
+	await caixa.waitFor();
+	assert.equal(await caixa.isChecked(), false);
+	await foto('confiar');
+	await w.locator('dialog').getByRole('button', { name: 'Cancelar' }).click();
+});
+
 test('a tela não alcança o Node, não chama o que não deve e não navega para fora', async () => {
 	const r = await w.evaluate(async () => {
 		const g = globalThis as unknown as {

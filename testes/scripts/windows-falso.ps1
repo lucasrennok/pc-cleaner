@@ -16,6 +16,8 @@ function global:Objeto-Chave($c) {
     $o | Add-Member ScriptMethod GetValueKind { param($n) if ($this.Dados[$n] -is [string]) { 'String' } else { 'DWord' } }
     $o
 }
+# No Linux o de verdade troca as barras
+function global:Split-Path { param($Path, [switch]$Leaf) $i = $Path.LastIndexOfAny('\/'.ToCharArray()); if ($Leaf) { $Path.Substring($i + 1) } elseif ($i -gt 0) { $Path.Substring(0, $i) } else { '' } }
 function global:Get-Item { param($Path, $LiteralPath, $ErrorAction) $c = Chave $(if ($LiteralPath) { $LiteralPath } else { $Path }); if ($global:W.registro.ContainsKey($c)) { Objeto-Chave $c } elseif ("$ErrorAction" -eq 'Stop') { throw "Nao existe: $c" } }
 function global:Get-ChildItem { param($Path, $LiteralPath, [switch]$File, [switch]$Recurse, $Depth, [switch]$Force)
     $c = Chave $(if ($LiteralPath) { $LiteralPath } else { $Path })
@@ -50,6 +52,10 @@ function global:Get-Process { foreach ($x in @($global:W.processos)) { if ($x) {
 function global:Get-NetTCPConnection { param($State, $ErrorAction) }
 function global:Get-NetAdapter { param([switch]$Physical) foreach ($x in @($global:W.placas)) { if ($x) { [pscustomobject]$x } } }
 function global:Get-PhysicalDisk { foreach ($x in @($global:W.discos)) { if ($x) { [pscustomobject]$x } } }
+function global:Get-StorageReliabilityCounter { param([Parameter(ValueFromPipeline)]$InputObject) process { $InputObject.contador } }
+function global:Get-ComputerRestorePoint { foreach ($x in @($global:W.pontos)) { if ($x) { [pscustomobject]@{ CreationTime = $x } } } }
+function global:Checkpoint-Computer { param($Description, $RestorePointType, $WarningAction, $ErrorAction) Anotar "ponto $Description"
+    if ($global:W.semRestauracao -eq 'erro') { throw 'Servico desligado' }; if (-not $global:W.semRestauracao) { $global:W.pontos = @([datetime]::UtcNow.ToString('yyyyMMddHHmmss') + '.000000-000') } }
 function global:Get-Partition { foreach ($x in @($global:W.particoes)) { if ($x) { [pscustomobject]$x } } }
 function global:Mudar-Recurso($n, $v) { foreach ($x in @($global:W.cim.Win32_OptionalFeature)) { if ($x.Name -eq $n) { $x.InstallState = $v } } }
 function global:Enable-WindowsOptionalFeature { param([switch]$Online, $FeatureName, [switch]$All, [switch]$NoRestart, $WarningAction, $ErrorAction) Mudar-Recurso $FeatureName 1 }

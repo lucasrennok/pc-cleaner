@@ -49,6 +49,8 @@ interface Mundo {
 	cim?: Record<string, Record<string, unknown>[]>;
 	feitos: string[];
 	semAdmin?: boolean;
+	pontos?: string[];
+	semRestauracao?: string;
 }
 function rodar<T>(nome: string, entrada: unknown, mundo: Partial<Mundo> = {}): { r: T; w: Mundo } {
 	const a = (n: string) => path.join(pasta, n);
@@ -718,4 +720,65 @@ test('um nome com * ou [ ] não leva os vizinhos junto', pular, () => {
 	assert.equal(fw.w.regras[nome]!.Enabled, 'False');
 	assert.equal(fw.w.regras.outra!.Enabled, undefined);
 	assert.ok(fw.w.regras['PCCleaner-1']);
+});
+
+test('saúde dos discos: conta o que o disco disse, sem mostrar o número de série', pular, () => {
+	const { r } = rodar<Record<string, unknown>[]>('saude-discos', null, {
+		discos: [
+			{
+				DeviceId: '0',
+				FriendlyName: 'SSD A',
+				UniqueId: 'u1',
+				SerialNumber: 'SERIE-SECRETA',
+				MediaType: 'SSD',
+				HealthStatus: 'Healthy',
+				contador: { Wear: 7, ReadErrorsUncorrected: 0 },
+			},
+			{ DeviceId: '1', FriendlyName: 'HD B', UniqueId: 'u2', SerialNumber: '2', MediaType: 'HDD', HealthStatus: 'Warning' },
+		],
+		cim: {
+			MSStorageDriver_FailurePredictStatus: [
+				{ PredictFailure: true, InstanceName: 'SCSI\\DISK&VEN_B\\1_0' },
+				{ PredictFailure: false, InstanceName: 'SCSI\\DISK&VEN_A\\1_0' },
+			],
+			Win32_DiskDrive: [
+				{ Index: 0, PNPDeviceID: 'SCSI\\DISK&VEN_A\\1' },
+				{ Index: 1, PNPDeviceID: 'SCSI\\DISK&VEN_B\\1' },
+			],
+		},
+	});
+	assert.deepEqual(
+		r.map((d) => [d.nome, d.saude, d.desgaste, d.prevista]),
+		[
+			['SSD A', 'Healthy', 7, false],
+			['HD B', 'Warning', null, true],
+		],
+	);
+	assert.match(String(r[0]!.id), /^[0-9A-F]{16}$/);
+	assert.ok(!JSON.stringify(r).includes('SECRETA'));
+});
+
+test('ponto de restauração: um por dia, e avisa se o Windows não criou', pular, () => {
+	type R = { situacao: string; erro: string | null };
+	const novo = rodar<R>('ponto-restauracao', null, {});
+	assert.deepEqual([novo.r.situacao, novo.w.feitos], ['criado', ['ponto PC Cleaner']]);
+	const hoje = `${new Date(Date.now() - 3_600_000).toISOString().replace(/\D/g, '').slice(0, 14)}.000000-000`;
+	const recente = rodar<R>('ponto-restauracao', null, { pontos: ['20200101000000.000000-000', hoje] });
+	assert.deepEqual([recente.r.situacao, recente.w.feitos], ['recente', []]);
+	assert.equal(
+		rodar<R>('ponto-restauracao', null, { semRestauracao: 'calado', pontos: ['20200101000000.000000-000'] }).r.situacao,
+		'desligado',
+	);
+	assert.deepEqual(rodar<R>('ponto-restauracao', null, { semRestauracao: 'erro' }).r, { situacao: 'desligado', erro: 'Servico desligado' });
+});
+
+test('desinstalar: como administrador, um comando guardado na conta da pessoa não roda', pular, () => {
+	const chave = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Falso';
+	const { r } = rodar<{ ok: boolean; erro: string }>(
+		'desinstalar',
+		{ chave, administrador: true },
+		{ registro: { [chave]: { UninstallString: '/bin/false.exe' } } },
+	);
+	assert.equal(r.ok, false);
+	assert.match(r.erro, /sem administrador/);
 });
