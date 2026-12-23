@@ -42,7 +42,7 @@ function Sensores({ usos }: { usos: UsoDeSensor[] }) {
 							{u.sensor === 'camera' ? <Camera size={16} aria-hidden /> : <Mic size={16} aria-hidden />}
 							{u.sensor === 'camera' ? 'Câmera' : 'Microfone'}
 						</td>
-						<td>{u.emUso ? <Etiqueta tom="perigo">Usando agora</Etiqueta> : quando(u)}</td>
+						<td>{u.emUso ? <Etiqueta tom="atencao">Usando agora</Etiqueta> : quando(u)}</td>
 					</tr>
 				))}
 			</tbody>
@@ -272,6 +272,19 @@ export function Seguranca() {
 					<Conteudo chave="seguranca" dados={dados.seguranca} vazio="Nada para mostrar.">
 						<TabelaVerificacoes itens={dados.seguranca ?? []} />
 					</Conteudo>
+					<div className="campo">
+						<span>
+							<strong>Criptografar o disco</strong>
+							<p>
+								O PC Cleaner não faz BitLocker. Consideramos as desvantagens e deixamos de fora: quem perde a chave de recuperação perde os
+								arquivos. Se quiser proteger o disco contra roubo, há outras opções no mercado: o próprio Windows, com a Criptografia do
+								dispositivo ou o BitLocker, e o VeraCrypt, que é livre. Guarde a chave fora do PC antes de ligar.
+							</p>
+						</span>
+						<button className="botao" onClick={() => void api.abrirNoWindows('criptografia')}>
+							Ver no Windows
+						</button>
+					</div>
 				</Secao>
 			)}
 			{p && p.aceitos.length > 0 && (
@@ -280,6 +293,13 @@ export function Seguranca() {
 						<div key={a.id} className="linha">
 							<div className="linha-texto">
 								<strong>{a.nome}</strong>
+								{a.situacao && (
+									<p className={a.situacao === 'intrusa' ? 'texto-perigo' : 'texto-atencao'}>
+										{a.situacao === 'intrusa'
+											? 'Apareceu aqui sem passar pelo app, então não vale. Tire, e confira o programa na lista acima.'
+											: 'Veio de uma versão antiga do app, então não vale mais. Se conhece, marque de novo na lista acima.'}
+									</p>
+								)}
 								{a.nota && <p>{a.nota}</p>}
 								{a.caminho && <p className="caminho">{a.caminho}</p>}
 							</div>

@@ -1,5 +1,7 @@
 import type { ItemSeguranca } from '../compartilhado/tipos.ts';
 
+import { avaliarSuporte, type DadosSuporte } from './suporte.ts';
+
 export interface DadosSeguranca {
 	windows: string;
 	ultimaAtualizacao: number | null;
@@ -18,6 +20,11 @@ export interface DadosSeguranca {
 	sempreAdmin: string[];
 	servicos: string[];
 	portas: { porta: number; programa: string }[];
+	/** 1 quando a pessoa desligou nas Configurações. */
+	autoplayDesligado?: number | null;
+	/** Regra do Windows: 255 vale para todo tipo de disco. */
+	autorunPolitica?: number | null;
+	suporte?: DadosSuporte;
 }
 
 const DIA = 86_400_000;
@@ -32,6 +39,8 @@ export function avaliar(d: DadosSeguranca, agora = Date.now()): ItemSeguranca[] 
 	});
 	const ativos = d.antivirus.filter((a) => a.ligado);
 	const diasAtualizacao = d.ultimaAtualizacao ? Math.floor((agora - d.ultimaAtualizacao) / DIA) : null;
+	const suporte = d.suporte ? avaliarSuporte(d.suporte, agora) : null;
+	const semAutoplay = d.autoplayDesligado === 1 || d.autorunPolitica === 255;
 	const hosts = d.hosts.filter((h) => !/docker\.internal$/i.test(h));
 	return [
 		item(
@@ -52,6 +61,7 @@ export function avaliar(d: DadosSeguranca, agora = Date.now()): ItemSeguranca[] 
 			`${d.windows.trim()}${diasAtualizacao === null ? '' : `, última há ${diasAtualizacao} dia(s)`}`,
 			'Mais de 45 dias sem atualizar deixa falhas conhecidas abertas.',
 		),
+		...(suporte ? [suporte] : []),
 		item(
 			'Aviso de administrador (UAC)',
 			d.uac === 1 && d.uacAviso !== 0,
@@ -70,6 +80,13 @@ export function avaliar(d: DadosSeguranca, agora = Date.now()): ItemSeguranca[] 
 			d.smb1 === 1 ? 'Ligado' : 'Desligado',
 			'Versão antiga do compartilhamento de arquivos, usada em ataques de ransomware.',
 		),
+		{
+			nome: 'Reprodução automática',
+			situacao: semAutoplay ? 'ok' : 'info',
+			valor: semAutoplay ? 'Desligada' : 'Ligada',
+			explicacao: 'Abre uma pergunta quando um pendrive entra. O Windows não roda mais nada sozinho, mas desligada é mais seguro.',
+			...(semAutoplay ? {} : { abrir: 'autoplay' as const }),
+		},
 		item(
 			'Senha de login salva',
 			!d.senhaDeLoginSalva,
