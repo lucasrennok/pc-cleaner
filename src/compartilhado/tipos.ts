@@ -1181,7 +1181,7 @@ export interface Api {
 	excluirBackup(id: string): Promise<Resultado>;
 	excluirVencidos(): Promise<Resultado>;
 	gerarRelatorio(): Promise<string>;
-	abrirPasta(qual: 'logs' | 'backups' | 'relatorios'): Promise<void>;
+	abrirPasta(qual: 'logs' | 'backups' | 'relatorios' | 'licencas'): Promise<void>;
 	mostrarNoExplorador(id: string): Promise<void>;
 	reabrirComoAdministrador(): Promise<void>;
 	registrarErroDaTela(texto: string): Promise<void>;

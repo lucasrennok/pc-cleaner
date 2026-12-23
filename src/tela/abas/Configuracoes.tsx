@@ -164,11 +164,15 @@ export function Configuracoes() {
 					<button className="botao" onClick={() => void api.abrirPasta('relatorios')}>
 						Abrir relatórios
 					</button>
+					<button className="botao" onClick={() => void api.abrirPasta('licencas')}>
+						Ver licenças
+					</button>
 				</div>
 				<p className="fraco">
 					PC Cleaner {estado.versao}
 					{estado.administrador ? ', aberto como administrador' : ''}
 				</p>
+				<p className="fraco">Software livre, sob a licença GPL-3.0. Vem sem nenhuma garantia.</p>
 			</section>
 		</>
 	);

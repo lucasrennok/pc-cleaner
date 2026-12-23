@@ -415,6 +415,11 @@ async function iniciar() {
 				shell.showItemInFolder(arquivoLog());
 				return;
 			}
+			if (qual === 'licencas') {
+				const onde = app.isPackaged ? process.resourcesPath : import.meta.dirname;
+				shell.showItemInFolder(path.join(onde, 'LICENCAS-DE-TERCEIROS.txt'));
+				return;
+			}
 			const pasta = qual === 'backups' ? pastaBackups() : pastaRelatorios();
 			fs.mkdirSync(pasta, { recursive: true });
 			await shell.openPath(pasta);
