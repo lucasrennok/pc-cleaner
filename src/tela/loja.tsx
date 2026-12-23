@@ -3,6 +3,8 @@ import type {
 	AnaliseAmeacas,
 	AnaliseAparelhos,
 	AnaliseIntegridade,
+	AnaliseNavegadores,
+	AnaliseUsb,
 	AnalisePrivacidade,
 	AnaliseAtualizacoes,
 	AnaliseDisco,
@@ -62,6 +64,8 @@ export interface Dados {
 	origens: IdentidadeOrigem[];
 	problemas: Problema[];
 	backups: Backup[];
+	navegadores: AnaliseNavegadores;
+	usb: AnaliseUsb;
 }
 export type Chave = keyof Dados;
 
@@ -92,6 +96,8 @@ const BUSCAR: { [K in Chave]: () => Promise<Dados[K]> } = {
 	placas: () => api.analisarPlacas(),
 	problemas: () => api.analisarProblemas(),
 	backups: () => api.backups(),
+	navegadores: () => api.analisarNavegadores(),
+	usb: () => api.analisarUsb(),
 };
 
 export interface Aviso {

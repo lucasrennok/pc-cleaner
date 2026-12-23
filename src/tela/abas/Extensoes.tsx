@@ -21,8 +21,8 @@ import { useLoja } from '../loja.tsx';
 const SUGESTAO: Record<Extensao['sugestao'], ['calmo' | 'certo' | 'atencao' | 'perigo', string]> = {
 	manter: ['certo', 'Manter'],
 	opcional: ['calmo', 'Opcional'],
-	remover: ['perigo', 'Remover'],
-	avaliar: ['atencao', 'Avaliar'],
+	remover: ['atencao', 'Remover'],
+	avaliar: ['calmo', 'Avaliar'],
 };
 
 const SEGURANCA: Record<Extensao['seguranca']['nivel'], ['calmo' | 'certo' | 'atencao' | 'perigo', string]> = {

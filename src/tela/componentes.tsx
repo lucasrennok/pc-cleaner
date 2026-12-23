@@ -5,6 +5,7 @@ import {
 	CheckCircle2,
 	ChevronDown,
 	ChevronsUpDown,
+	CircleHelp,
 	FolderOpen,
 	Loader2,
 	Search,
@@ -13,7 +14,9 @@ import {
 } from 'lucide-react';
 import { Component, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ItemSeguranca } from '../compartilhado/tipos.ts';
+import { AJUDA } from './ajuda.ts';
 import { api } from './api.ts';
+import type { Aba } from './abas.ts';
 import { AbaAtual, useLoja, type Chave } from './loja.tsx';
 
 export const dataCurta = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString('pt-BR') : '');
@@ -32,12 +35,32 @@ export function Cabecalho({
 	children?: ReactNode;
 }) {
 	const { analisar, lendo, dados, mudando } = useLoja();
+	const aba = useContext(AbaAtual);
+	const ajuda = Object.hasOwn(AJUDA, aba) ? AJUDA[aba as Aba] : null;
+	const [explicando, setExplicando] = useState(false);
 	const ocupado = chaves?.some((c) => lendo.has(c)) ?? false;
 	return (
 		<header className="cabecalho">
 			<div>
-				<h1>{titulo}</h1>
+				<div className="titulo">
+					<h1>{titulo}</h1>
+					{ajuda && (
+						<button className="o-que-e" aria-expanded={explicando} onClick={() => setExplicando(!explicando)}>
+							<CircleHelp size={16} aria-hidden />O que é isso?
+						</button>
+					)}
+				</div>
 				<p>{texto}</p>
+				{ajuda && explicando && (
+					<dl className="explicacao">
+						<dt>Para que serve</dt>
+						<dd>{ajuda.para}</dd>
+						<dt>Quando usar</dt>
+						<dd>{ajuda.quando}</dd>
+						<dt>Tem risco?</dt>
+						<dd>{ajuda.risco}</dd>
+					</dl>
+				)}
 			</div>
 			<div className="acoes">
 				{children}
@@ -497,7 +520,14 @@ export function TabelaVerificacoes({ itens }: { itens: ItemSeguranca[] }) {
 						<td>
 							<Etiqueta tom={SITUACAO[i.situacao][0]}>{SITUACAO[i.situacao][1]}</Etiqueta>
 						</td>
-						<td className="multilinha">{i.valor}</td>
+						<td className="multilinha">
+							{i.valor}
+							{i.abrir && (
+								<button className="botao" onClick={() => void api.abrirNoWindows(i.abrir!)}>
+									Abrir no Windows
+								</button>
+							)}
+						</td>
 					</tr>
 				))}
 			</tbody>

@@ -41,7 +41,7 @@ export function CampoSenha({
 }
 
 /** Primeira abertura: mostra o código gerado e só guarda depois de a pessoa provar que anotou. */
-export function CriarSenhaMestra({ aoFechar }: { aoFechar(): void }) {
+export function CriarSenhaMestra({ aoFechar, passo }: { aoFechar(): void; passo?: string }) {
 	const { mudarCofre } = useLoja();
 	const [codigo, setCodigo] = useState('');
 	const [conferindo, setConferindo] = useState(false);
@@ -66,6 +66,7 @@ export function CriarSenhaMestra({ aoFechar }: { aoFechar(): void }) {
 		<Janela titulo={conferindo ? 'Confira o papel' : 'Anote a sua senha mestra'} aoFechar={aoFechar}>
 			{!conferindo ? (
 				<div className="dialogo-corpo">
+					{passo && <p className="fraco">{passo}</p>}
 					<p>Ela abre o gerenciador de senhas e libera os controles do hardware. Foi sorteada agora, só para você.</p>
 					<p className="codigo">{codigo || '...'}</p>
 					<p>

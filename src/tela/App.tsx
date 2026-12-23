@@ -1,30 +1,4 @@
-import {
-	AppWindow,
-	Archive,
-	TriangleAlert,
-	LogOut,
-	Bug,
-	Download,
-	Cpu,
-	Gamepad2,
-	KeyRound,
-	Thermometer,
-	ChevronDown,
-	CircleArrowUp,
-	Brush,
-	Eye,
-	FileCheck,
-	Gauge,
-	HardDrive,
-	ListX,
-	Power,
-	Puzzle,
-	Settings,
-	ShieldCheck,
-	BrickWallShield,
-	Wifi,
-	type LucideIcon,
-} from 'lucide-react';
+import { LogOut, Download, ChevronDown, Brush, Search, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Destino, VersaoNova } from '../compartilhado/tipos.ts';
 import { aoIr, api } from './api.ts';
@@ -42,49 +16,41 @@ import { Inicializacao, Registro } from './abas/Listas.tsx';
 import { Erros } from './abas/Erros.tsx';
 import { Seguranca } from './abas/Seguranca.tsx';
 import { Notificacoes } from './Notificacoes.tsx';
+import { Navegadores } from './abas/Navegadores.tsx';
 import { Otimizacao } from './abas/Otimizacao.tsx';
 import { Painel } from './abas/Painel.tsx';
 import { Programas } from './abas/Programas.tsx';
 import { Rede } from './abas/Rede.tsx';
 import { Senhas } from './abas/Senhas.tsx';
 import { Temperaturas } from './abas/Temperaturas.tsx';
+import { Usb as TelaUsb } from './abas/Usb.tsx';
 import { Vigia } from './abas/Vigia.tsx';
+import { BoasVindas } from './BoasVindas.tsx';
+import { BuscaGeral } from './BuscaGeral.tsx';
 import { Contencao, FaixaAviso } from './componentes.tsx';
+import { ABAS, PRIMEIRA, type Aba } from './abas.ts';
 import { AbaAtual, useLoja, type Chave } from './loja.tsx';
 import { CriarSenhaMestra } from './SenhaMestra.tsx';
-
-const ABAS = {
-	painel: ['Painel', Gauge],
-	limpeza: ['Limpeza', Brush],
-	programas: ['Programas', AppWindow],
-	inicializacao: ['Inicialização', Power],
-	extensoes: ['Extensões', Puzzle],
-	arquivos: ['Discos', HardDrive],
-	registro: ['Registro', ListX],
-	otimizacao: ['Otimização', Gamepad2],
-	temperaturas: ['Temperaturas', Thermometer],
-	hardware: ['Dados do PC', Cpu],
-	seguranca: ['Segurança', ShieldCheck],
-	ameacas: ['Ameaças', Bug],
-	integridade: ['Integridade', FileCheck],
-	firewall: ['Firewall', BrickWallShield],
-	rede: ['Rede', Wifi],
-	atualizacoes: ['Atualizações', CircleArrowUp],
-	vigia: ['Vigia', Eye],
-	senhas: ['Senhas', KeyRound],
-	backups: ['Backups', Archive],
-	configuracoes: ['Configurações', Settings],
-	erros: ['Erros', TriangleAlert],
-} as const satisfies Record<string, readonly [string, LucideIcon]>;
-export type Aba = keyof typeof ABAS;
 
 const SECOES: [string | null, Aba[]][] = [
 	[null, ['painel']],
 	['Limpar', ['limpeza', 'programas', 'inicializacao', 'extensoes', 'arquivos', 'registro']],
 	['Desempenho', ['otimizacao', 'temperaturas', 'hardware']],
-	['Proteger', ['senhas', 'seguranca', 'ameacas', 'integridade', 'firewall', 'rede', 'atualizacoes', 'vigia']],
+	['Proteger', ['senhas', 'seguranca', 'ameacas', 'navegadores', 'usb', 'integridade', 'firewall', 'rede', 'atualizacoes', 'vigia']],
 	[null, ['backups', 'configuracoes', 'erros']],
 ];
+
+/** No modo simples, só o do dia a dia. As outras continuam na busca e nos avisos. */
+const NO_SIMPLES: ReadonlySet<Aba> = new Set([
+	'painel',
+	'limpeza',
+	'programas',
+	'senhas',
+	'seguranca',
+	'ameacas',
+	'backups',
+	'configuracoes',
+]);
 
 const TELAS: Record<Exclude<Aba, 'painel'>, () => React.JSX.Element> = {
 	limpeza: Limpeza,
@@ -95,6 +61,8 @@ const TELAS: Record<Exclude<Aba, 'painel'>, () => React.JSX.Element> = {
 	registro: Registro,
 	seguranca: Seguranca,
 	ameacas: Ameacas,
+	navegadores: Navegadores,
+	usb: TelaUsb,
 	integridade: Integridade,
 	firewall: Firewall,
 	rede: Rede,
@@ -118,6 +86,8 @@ const PRECISA: Partial<Record<Aba, Chave[]>> = {
 	seguranca: ['privacidade', 'seguranca'],
 	ameacas: ['ameacas', 'excecoes'],
 	integridade: ['integridade'],
+	navegadores: ['navegadores'],
+	usb: ['usb'],
 	firewall: ['firewall', 'bloqueados'],
 	rede: ['rede', 'aparelhos'],
 	atualizacoes: ['atualizacoes'],
@@ -157,7 +127,18 @@ function lerRecolhidas(): string[] {
 }
 
 export function App() {
-	const { estado, fecharAviso, cofre, dados, analisar } = useLoja();
+	const { estado, fecharAviso, cofre, dados, analisar, salvarConfig } = useLoja();
+	const { modo, comecou, tema, destaque } = estado.config;
+	const [buscando, setBuscando] = useState(false);
+	useEffect(() => {
+		const tecla = (e: KeyboardEvent) => {
+			if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k' || document.querySelector('dialog[open]')) return;
+			e.preventDefault();
+			setBuscando(true);
+		};
+		window.addEventListener('keydown', tecla);
+		return () => window.removeEventListener('keydown', tecla);
+	}, []);
 	const pararDeApontar = useRef(() => {});
 	const [deixouParaDepois, setDeixouParaDepois] = useState(false);
 	const [nova, setNova] = useState<VersaoNova | null>(null);
@@ -202,8 +183,9 @@ export function App() {
 		return aoIr(ir);
 	}, []);
 	useEffect(() => {
-		document.documentElement.dataset.tema = estado.config.tema;
-	}, [estado.config.tema]);
+		document.documentElement.dataset.tema = tema;
+		document.documentElement.dataset.destaque = destaque;
+	}, [tema, destaque]);
 	useEffect(() => void principal.current?.scrollTo(0, 0), [aba]);
 	useEffect(() => void api.senhasNaTela('aba', aba === 'senhas'), [aba]);
 	const Tela = aba === 'painel' ? null : TELAS[aba];
@@ -223,7 +205,15 @@ export function App() {
 						</span>
 					</button>
 				)}
-				{SECOES.map(([titulo, abas], i) => {
+				<button className="buscar" onClick={() => setBuscando(true)}>
+					<Search size={17} aria-hidden />
+					Buscar
+					<kbd>Ctrl K</kbd>
+				</button>
+				{SECOES.map(([titulo, todas], i) => {
+					// A aba aberta aparece sempre, para a pessoa não se perder.
+					const abas = todas.filter((id) => modo === 'completo' || NO_SIMPLES.has(id) || id === aba);
+					if (!abas.length) return null;
 					const fechada = titulo !== null && recolhidas.includes(titulo);
 					return (
 						<div key={i} role="group" aria-label={titulo ?? undefined}>
@@ -248,6 +238,10 @@ export function App() {
 						</div>
 					);
 				})}
+				<button className="modo" onClick={() => void salvarConfig({ modo: modo === 'simples' ? 'completo' : 'simples' })}>
+					<SlidersHorizontal size={18} aria-hidden />
+					{modo === 'simples' ? 'Mostrar tudo' : 'Modo simples'}
+				</button>
 				<button className="sair" onClick={() => void api.sair()}>
 					<LogOut size={18} aria-hidden />
 					Sair do app
@@ -263,7 +257,9 @@ export function App() {
 					</AbaAtual>
 				</main>
 			</div>
-			{cofre?.novo && !deixouParaDepois && <CriarSenhaMestra aoFechar={() => setDeixouParaDepois(true)} />}
+			{buscando && <BuscaGeral irPara={(aba) => irPara({ aba: aba as Destino['aba'], alvo: '' })} aoFechar={() => setBuscando(false)} />}
+			{cofre && !comecou && <BoasVindas aoTerminar={(sim) => (setDeixouParaDepois(true), sim && void analisar(...PRIMEIRA))} />}
+			{comecou && cofre?.novo && !deixouParaDepois && <CriarSenhaMestra aoFechar={() => setDeixouParaDepois(true)} />}
 		</div>
 	);
 }
