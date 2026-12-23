@@ -33,6 +33,7 @@
 ## O que ele não resolve
 
 - **O próprio app na procura.** Os scripts do PC Cleaner só ficam fora da lista de suspeitos se o código SHA-256 deles for igual ao de quando o app foi gerado. O nome não basta: um arquivo mudado aparece como perigo.
+- **Um rootkit já ativo.** A aba Integridade percebe arquivos trocados, mas algo no núcleo do Windows pode mostrar o arquivo original para quem confere. Contra isso valem o Secure Boot e a verificação do antivírus com o Windows fechado.
 - **Um espião bem feito.** A aba Segurança acha programas conhecidos, os lugares onde keyloggers se prendem e quem grava a isca. Um feito sob medida, que cifra o que grava ou age dentro do sistema, pode não aparecer.
 
 - **Um vírus que já roda na sua conta.** Ele pode ver o que você digita e trocar arquivos da sua pasta. Com o app como administrador, isso é mais grave: abra assim só quando precisar.

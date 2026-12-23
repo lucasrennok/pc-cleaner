@@ -77,6 +77,36 @@ O **teste da isca** é prático: você digita uma palavra sorteada, e o app proc
 
 **Eu conheço** tira o item da lista, com uma nota sua. Com assinatura digital, vale enquanto o dono e a pasta forem os mesmos. Sem assinatura, vale só para aquele arquivo exato.
 
+### Integridade
+
+Na primeira vez, o app anota o código SHA-256 de cada arquivo. Depois, compara.
+
+| Grupo                          | O que tem                                                         | Quando avisa                                                  |
+| ------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------- |
+| Arquivos do sistema            | Núcleo do Windows, tela de entrada e todos os drivers             | Assinatura inválida, trocada, ou que deveria ser da Microsoft |
+| Arquivos que quase nunca mudam | hosts, perfis do PowerShell, chaves de SSH e os que você escolher | Qualquer mudança, até você clicar em **Eu conheço**           |
+
+- Uma atualização normal troca o arquivo, mas o novo também vem assinado. Por isso ela aparece como **Atualizado**, sem alarme.
+- **Eu conheço** vale só para aquele conteúdo exato.
+- Um rootkit já ativo pode enganar qualquer programa que rode dentro do Windows. A aba mostra como verificar com o Windows fechado no antivírus deste PC.
+
+### Aparelhos na rede
+
+- Mostra IP, MAC, fabricante, nome, modelo e o tipo provável, que é um palpite.
+- **Escanear** tenta 27 portas comuns, só no aparelho escolhido e só quando você pede.
+- **Não reconheço** deixa o aparelho em vermelho e ensina a bloquear no roteador. O app não derruba ninguém da rede.
+- Cada rede tem a sua lista, e ela fica cifrada com a sua conta do Windows.
+
+### Senha mestra esquecida
+
+Ninguém consegue recuperar a senha. **Esqueci a senha mestra** começa um gerenciador vazio, só com o app aberto como administrador e com a palavra APAGAR digitada. O cofre antigo fica guardado por 30 dias, ainda trancado, e volta se você lembrar a senha dele.
+
+### Medidor de FPS
+
+- Vem desligado. Usa o PresentMon, da Intel, que lê os avisos do Windows e não entra no jogo.
+- Mostra a média, a média dos piores 1% e as travadinhas por minuto, antes e depois de um ajuste.
+- Diferença menor que 4% conta como nenhuma, porque duas medições iguais já variam isso.
+
 ### Firewall
 
 - **Excluir** uma regra guarda um backup. Se ela permitia conexões, o Windows costuma perguntar de novo quando o programa precisar.

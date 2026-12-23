@@ -29,11 +29,12 @@ As imagens usam dados inventados.
 - **Otimização:** modo jogo que fecha ou pausa o que você escolher e devolve tudo depois, plano de energia em uso e o recomendado, ajustes do Windows que podem voltar como eram, drivers, DLLs que faltam e dicas para o seu PC.
 - **Temperaturas:** gráfico, mínima, média e máxima, ventoinha, limite de temperatura e teste de estresse.
 - **Dados do PC:** peças, fabricantes e versões, sem números de série, e os problemas conhecidos dessas peças, com fonte e solução.
+- **Integridade:** compara os arquivos do Windows e os drivers com a última vez, confere a assinatura da Microsoft e avisa se algum mudar sem explicação.
 - **Senhas:** gerenciador criptografado, só neste PC. Importa do navegador ou de uma cópia sem duplicar nem trocar as suas, e confere vazamentos.
 - **Segurança:** controle remoto, programas de vigilância, mineração, procura por keylogger com um teste prático, quem usou a câmera e o microfone, e as defesas do Windows. Diz o que é conhecido e o que é suspeita. Só lê.
 - **Ameaças:** procura sinais de vírus e rootkits, isola arquivos, aceita falsos positivos, pede uma verificação ao antivírus instalado e consulta o VirusTotal pelo código do arquivo.
 - **Firewall:** regras de cada programa, para limitar à rede privada, liberar na pública ou excluir com backup, endereços bloqueados e quem o Windows barrou.
-- **Rede:** estabilidade da internet, quem está usando, cortar e devolver a internet de um programa, sinais de ataque, bloqueio de endereços e blindagem.
+- **Rede:** estabilidade da internet, quem está usando, quais aparelhos estão na sua rede, com apelido e aviso de quem é novo, cortar e devolver a internet de um programa, sinais de ataque, bloqueio de endereços e blindagem.
 - **Atualizações:** Windows Update, programas pelo winget, em uma fila que não trava o app, e versões que perderam o suporte.
 - **Vigia:** opcional. Fica ao lado do relógio e avisa de defesas desligadas, programas novos, downloads suspeitos, quedas de internet e sinais de ataque.
 - **Notificações:** ficam no alto da janela até você apagar, e o clique leva ao item.
@@ -154,18 +155,19 @@ Só o caminho do Clevo foi usado em um notebook de verdade. Os outros seguem os 
 
 O app não abre nenhuma porta e não tem servidor, conta nem coleta de dados. Ele só acessa:
 
-| Quem                                                                                 | Quando                                                                     | O que envia                                  |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | -------------------------------------------- |
-| GitHub                                                                               | Ao abrir e a cada 12 horas, para saber se há versão nova. Dá para desligar | Nada além do pedido                          |
-| `1.1.1.1` e `8.8.8.8`                                                                | Aba Rede e Vigia, para medir a conexão                                     | Ping e uma consulta de DNS                   |
-| Windows Update e winget                                                              | Abas Atualizações e Otimização, e Vigia                                    | O que o Windows já envia                     |
-| [endoflife.date](https://endoflife.date)                                             | Aba Atualizações e Vigia                                                   | Só o nome da ferramenta, como `python`       |
-| Loja do VS Code                                                                      | Aba Extensões                                                              | O nome das extensões instaladas              |
-| Have I Been Pwned (consulta gratuita de senhas)                                      | Quando você confere senhas, e a Vigia com as senhas abertas                | 5 caracteres do código da senha, nunca ela   |
-| XposedOrNot (vazamentos de e-mail, porque no Have I Been Pwned essa consulta é paga) | Quando você confere um e-mail, e a Vigia uma vez por semana                | O e-mail que você digitou                    |
-| VirusTotal, AbuseIPDB e sites de drivers                                             | Só quando você clica. Abrem no navegador                                   | O código do arquivo ou o IP. Nunca o arquivo |
-| [RDAP](https://rdap.org) e DNS                                                       | Aba Firewall, para até 10 endereços da internet que o firewall barrou      | O endereço IP de quem tentou entrar          |
-| Google                                                                               | Só no botão Pesquisar da aba Segurança                                     | O nome do programa                           |
+| Quem                                                                                 | Quando                                                                     | O que envia                                                               |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| GitHub                                                                               | Ao abrir e a cada 12 horas, para saber se há versão nova. Dá para desligar | Nada além do pedido                                                       |
+| `1.1.1.1` e `8.8.8.8`                                                                | Aba Rede e Vigia, para medir a conexão                                     | Ping e uma consulta de DNS                                                |
+| Windows Update e winget                                                              | Abas Atualizações e Otimização, e Vigia                                    | O que o Windows já envia                                                  |
+| [endoflife.date](https://endoflife.date)                                             | Aba Atualizações e Vigia                                                   | Só o nome da ferramenta, como `python`                                    |
+| Loja do VS Code                                                                      | Aba Extensões                                                              | O nome das extensões instaladas                                           |
+| Have I Been Pwned (consulta gratuita de senhas)                                      | Quando você confere senhas, e a Vigia com as senhas abertas                | 5 caracteres do código da senha, nunca ela                                |
+| XposedOrNot (vazamentos de e-mail, porque no Have I Been Pwned essa consulta é paga) | Quando você confere um e-mail, e a Vigia uma vez por semana                | O e-mail que você digitou                                                 |
+| VirusTotal, AbuseIPDB e sites de drivers                                             | Só quando você clica. Abrem no navegador                                   | O código do arquivo ou o IP. Nunca o arquivo                              |
+| [RDAP](https://rdap.org) e DNS                                                       | Aba Firewall, para até 10 endereços da internet que o firewall barrou      | O endereço IP de quem tentou entrar                                       |
+| GitHub do PresentMon, da Intel                                                       | Só na primeira medição de FPS, se você ligar o medidor                     | Nada além do pedido. O arquivo só é usado se o código dele for o esperado |
+| Google                                                                               | Só no botão Pesquisar da aba Segurança                                     | O nome do programa                                                        |
 
 ## Como o backup funciona
 
