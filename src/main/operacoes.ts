@@ -77,6 +77,18 @@ export function criarOperacoes(ctx: Contexto) {
 		return null;
 	}
 
+	/** A segunda rede de proteção, além do backup do app. Se o Windows não criar, a pessoa fica sabendo e a mudança segue. */
+	async function pontoDeRestauracao(): Promise<string[]> {
+		if (!ctx.administrador || !lerConfig().pontoRestauracao) return [];
+		ctx.avisar('Criando um ponto de restauração do Windows');
+		const erro = await script<{ situacao: string; erro: string | null }>('ponto-restauracao').then(
+			(r) => (r.situacao === 'desligado' ? (r.erro ?? 'a Proteção do Sistema está desligada') : ''),
+			(e: unknown) => (registrarErro('ponto de restauração', e), textoDoErro(e)),
+		);
+		if (!erro) return [];
+		return [`O Windows não criou o ponto de restauração (${erro}). O backup do app foi feito mesmo assim, na aba Backups.`];
+	}
+
 	const lerProgramas = () => script<{ programas: prog.ProgramaBruto[]; loja: prog.AppLoja[]; usos: prog.Uso[] }>('programas');
 
 	const op = {
@@ -275,7 +287,11 @@ export function criarOperacoes(ctx: Contexto) {
 				for (const { item, chave, pacote } of itens) {
 					ctx.avisar(`Desinstalando ${item.nome}`);
 					try {
-						const resposta = await script<{ ok: boolean; erro: string | null }>('desinstalar', { chave, pacote });
+						const resposta = await script<{ ok: boolean; erro: string | null }>('desinstalar', {
+							chave,
+							pacote,
+							administrador: ctx.administrador,
+						});
 						if (!resposta.ok) {
 							r.avisos.push(`${item.nome}: ${resposta.erro}`);
 							continue;
@@ -351,8 +367,9 @@ export function criarOperacoes(ctx: Contexto) {
 				const itens = escolhidos(ids, inicializacao);
 				if (itens.some((x) => x.item.risco === 'protegido') && !lerConfig().mostrarProtegidos)
 					throw new Error('Há um item protegido na lista');
+				const avisos = itens.some((i) => i.item.precisaAdmin) ? await pontoDeRestauracao() : [];
 				const backup = novoBackup('registro', `Inicialização: ${itens.map((i) => i.nome).join(', ')}`.slice(0, 120));
-				const r: Resultado = { feitos: 0, bytes: 0, avisos: [], backupId: null };
+				const r: Resultado = { feitos: 0, bytes: 0, avisos, backupId: null };
 				for (const i of itens) {
 					try {
 						if (i.item.precisaAdmin && !ctx.administrador) throw new Error('Precisa abrir como administrador');
@@ -409,8 +426,9 @@ export function criarOperacoes(ctx: Contexto) {
 				const itens = escolhidos(ids, registro);
 				if (itens.some((i) => i.item.precisaAdmin) && !ctx.administrador)
 					throw new Error('Alguns itens precisam do app aberto como administrador');
+				const avisos = await pontoDeRestauracao();
 				const backup = novoBackup('registro', plural(itens.length, 'entrada do registro', 'entradas do registro'));
-				const r: Resultado = { feitos: 0, bytes: 0, avisos: [], backupId: null };
+				const r: Resultado = { feitos: 0, bytes: 0, avisos, backupId: null };
 				// Em blocos pequenos: se algo parar no meio, o que já saiu está anotado no backup.
 				for (let n = 0; n < itens.length; n += 20) {
 					const bloco = itens.slice(n, n + 20);
@@ -481,18 +499,19 @@ export function criarOperacoes(ctx: Contexto) {
 		backups: async () => bk.listarBackups(),
 		detalharBackup: async (id: string) => bk.detalharBackup(id),
 
-		restaurarBackup: (id: string) =>
+		restaurarBackup: (id: string, confiar = false) =>
 			exclusivo('restauração', ['arquivos', 'registro', 'firewall', 'vscode'], async () => {
 				const r: Resultado = { feitos: 0, bytes: 0, avisos: [], backupId: id };
 				if (bk.detalharBackup(id, 0).backup.tipo === 'programas')
 					throw new Error('Programas precisam ser instalados de novo pelo site ou pela loja');
-				const a = await noTrabalhador({ tipo: 'restaurar', backup: id });
+				const a = await noTrabalhador({ tipo: 'restaurar', backup: id, confiar: confiar === true });
 				r.feitos += a.feitos;
 				r.avisos.push(...a.avisos);
 				const restantes: bk.Item[] = [];
 				for (const item of bk.lerItens(id)) {
 					try {
 						if (item.tipo === 'registro') {
+							if (confiar !== true && bk.semProva(id, item)) throw new Esperado(bk.SEM_PROVA);
 							const [x] = await script<RespostaRegistro[]>('registro-aplicar', { acao: 'devolver', itens: [item.dados] });
 							if (!x?.ok) throw new Error(x?.erro ?? 'Sem resposta');
 						} else if (item.tipo === 'extensao') {
@@ -556,5 +575,5 @@ export function criarOperacoes(ctx: Contexto) {
 		return [];
 	}
 
-	return { op, caminhoDoItem, cuidarDosVencidos, analises };
+	return { op, pontoDeRestauracao, caminhoDoItem, cuidarDosVencidos, analises };
 }

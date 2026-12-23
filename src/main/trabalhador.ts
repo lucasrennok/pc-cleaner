@@ -5,6 +5,7 @@ import { estaVazia, medir, varrer } from './disco.ts';
 import { lerExtensoes } from './extensoes-lidas.ts';
 import { procurarIsca } from './isca.ts';
 import { textoDoErro } from './log.ts';
+import { receberSelo, type dadosDoSelo } from './selo.ts';
 
 // Roda fora do processo principal para a janela não travar enquanto lê, move ou apaga arquivos.
 
@@ -16,7 +17,7 @@ export type Pedido =
 	| { tipo: 'varrer'; raiz: string; minimoPasta: number; minimoArquivo: number }
 	/** Sem `backup`, apaga de vez. */
 	| { tipo: 'mover'; backup: string | null; caminho: string; opcoes?: backup.Opcoes }
-	| { tipo: 'restaurar'; backup: string }
+	| { tipo: 'restaurar'; backup: string; confiar: boolean }
 	| { tipo: 'excluir'; backup: string };
 
 const avisar = (texto: string) => parentPort!.postMessage({ progresso: texto });
@@ -39,13 +40,14 @@ function executar(p: Pedido) {
 		case 'mover':
 			return p.backup ? backup.moverParaBackup(p.backup, p.caminho, p.opcoes) : backup.apagarSemBackup(p.caminho, p.opcoes);
 		case 'restaurar':
-			return backup.restaurarArquivos(p.backup);
+			return backup.restaurarArquivos(p.backup, p.confiar);
 		case 'excluir':
 			return backup.excluirBackup(p.backup);
 	}
 }
 
-const dados = workerData as { pedido: Pedido; pastas: typeof pastas };
+const dados = workerData as { pedido: Pedido; pastas: typeof pastas; selo: ReturnType<typeof dadosDoSelo> };
+receberSelo(dados.selo);
 Object.assign(pastas, dados.pastas);
 try {
 	parentPort!.postMessage({ resultado: executar(dados.pedido) });

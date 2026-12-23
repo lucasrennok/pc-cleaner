@@ -40,6 +40,7 @@ export function Backups() {
 	useEffect(() => void analisar('backups'), [analisar]);
 	const total = dados.backups?.reduce((s, b) => s + b.bytes, 0) ?? 0;
 	const b = confirmando?.b;
+	const [confia, setConfia] = useState(false);
 	const [limpando, setLimpando] = useState(false);
 	const o = useOrdem(
 		dados.backups ?? [],
@@ -75,7 +76,7 @@ export function Backups() {
 					</Etiqueta>
 					<span className="numero">{x.bytes ? tamanho(x.bytes) : ''}</span>
 					{x.restauravel && (
-						<button className="botao" disabled={!!mudando} onClick={() => setConfirmando({ acao: 'restaurar', b: x })}>
+						<button className="botao" disabled={!!mudando} onClick={() => (setConfia(false), setConfirmando({ acao: 'restaurar', b: x }))}>
 							<RotateCcw size={16} />
 							Restaurar
 						</button>
@@ -157,7 +158,7 @@ export function Backups() {
 					aoConfirmar={() =>
 						void mudar(
 							'Restaurando',
-							() => api.restaurarBackup(b.id),
+							() => api.restaurarBackup(b.id, confia),
 							(r) => plural(r.feitos, 'item restaurado', 'itens restaurados'),
 							'backups',
 							'discos',
@@ -168,6 +169,19 @@ export function Backups() {
 						{plural(b.itens, 'item volta', 'itens voltam')} para o lugar de antes. O que já existir de novo no lugar não é substituído: a
 						cópia antiga continua no backup.
 					</p>
+					{b.semProva > 0 && (
+						<>
+							<p className="texto-atencao">
+								{plural(b.semProva, 'item mexe', 'itens mexem')} em pastas ou chaves do sistema, e o app não consegue garantir que nenhum
+								outro programa mudou o que estava guardado. Quase sempre está tudo certo. Confira se você reconhece a lista.
+							</p>
+							<Detalhe id={b.id} />
+							<label className="opcao">
+								<input type="checkbox" checked={confia} onChange={(e) => setConfia(e.target.checked)} />
+								<span>Conferi a lista e confio. Sem marcar, estes itens continuam no backup.</span>
+							</label>
+						</>
+					)}
 				</Dialogo>
 			)}
 			{b && confirmando.acao === 'excluir' && (

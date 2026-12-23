@@ -2,9 +2,10 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Backup, DetalheBackup, TipoBackup } from '../compartilhado/tipos.ts';
-import { pastaBackups } from './caminhos.ts';
+import { pastaBackups, pastas } from './caminhos.ts';
 import { medir } from './disco.ts';
 import { Esperado, registrarErro, textoDoErro } from './log.ts';
+import { comoAdministrador, seloVale, selar } from './selo.ts';
 import { lugarReal, lugarRealDoItem, motivoProtegidoDeVerdade } from './protecao.ts';
 
 // Um backup é uma pasta com:
@@ -14,11 +15,12 @@ import { lugarReal, lugarRealDoItem, motivoProtegidoDeVerdade } from './protecao
 // Arquivos de outros discos ficam em <disco>\.pc-cleaner-backups\<id>, porque mover dentro do mesmo
 // disco é instantâneo e não gasta espaço extra.
 
-export type Item =
+export type Item = { selo?: string } & (
 	| { tipo: 'arquivo'; origem: string; destino: string; bytes: number }
 	| { tipo: 'registro'; origem: string; dados: unknown }
 	| { tipo: 'extensao'; origem: string; versao: string }
-	| { tipo: 'programa'; origem: string; versao: string; empresa: string };
+	| { tipo: 'programa'; origem: string; versao: string; empresa: string }
+);
 
 interface Ficha {
 	id: string;
@@ -52,7 +54,7 @@ export function criarBackup(tipo: TipoBackup, titulo: string, dias: number): str
 	return id;
 }
 
-export const anotar = (id: string, item: Item) => fs.appendFileSync(arqItens(id), JSON.stringify(item) + '\n');
+export const anotar = (id: string, item: Item) => fs.appendFileSync(arqItens(id), JSON.stringify(selar(id, item)) + '\n');
 
 export function lerItens(id: string): Item[] {
 	const itens: Item[] = [];
@@ -99,6 +101,10 @@ function percorrer(origem: string, op: Opcoes, agir: (caminho: string, pasta: bo
 	const raizReal = lugarRealDoItem(origem);
 	const r: Movido = { itens: 0, bytes: 0, emUso: 0 };
 
+	const mesmoLugar = (pasta: string) => {
+		const real = lugarReal(pasta);
+		return !real || real.toLowerCase() === path.join(raizReal, path.relative(path.resolve(origem), pasta)).toLowerCase();
+	};
 	const visitar = (caminho: string, raiz: boolean) => {
 		let st: fs.Stats;
 		try {
@@ -112,6 +118,11 @@ function percorrer(origem: string, op: Opcoes, agir: (caminho: string, pasta: bo
 			if (op.antesDe !== undefined && st.mtimeMs >= op.antesDe) return;
 		}
 		if (!st.isDirectory() || inteira) {
+			// Como administrador, uma pasta trocada por um atalho entre um arquivo e outro levaria a apagar algo do sistema.
+			if (!raiz && comoAdministrador() && !mesmoLugar(path.dirname(caminho))) {
+				r.emUso++;
+				return;
+			}
 			try {
 				r.bytes += agir(caminho, st.isDirectory());
 				r.itens++;
@@ -124,8 +135,7 @@ function percorrer(origem: string, op: Opcoes, agir: (caminho: string, pasta: bo
 			}
 		}
 		// Alguém pode trocar uma pasta por um atalho no meio da limpeza, para o app apagar em outro lugar.
-		const real = lugarReal(caminho);
-		if (real && real.toLowerCase() !== path.join(raizReal, path.relative(path.resolve(origem), caminho)).toLowerCase()) {
+		if (!mesmoLugar(caminho)) {
 			r.emUso++;
 			return;
 		}
@@ -229,7 +239,31 @@ function conferirDevolucao(id: string, item: { origem: string; destino: string }
 	if (motivo) throw new Error(motivo);
 }
 
-export function restaurarArquivos(id: string): { feitos: number; avisos: string[] } {
+const DA_PESSOA = /^HKCU(:|$)/i;
+/** Itens que mexem no sistema e podem ter sido mudados por outro programa. Só voltam se a pessoa disser que confia. */
+export function semProva(id: string, item: Item): boolean {
+	if (!comoAdministrador() || item.tipo === 'extensao' || item.tipo === 'programa') return false;
+	if (item.tipo === 'arquivo') {
+		// O selo prova a lista, mas não o que há dentro do arquivo guardado. Então fora da pasta da pessoa sempre pergunta.
+		const casa = `${lugarReal(pastas.casa) ?? pastas.casa}${path.sep}`.toLowerCase();
+		return !lugarRealDoItem(String(item.origem)).toLowerCase().startsWith(casa);
+	}
+	if (seloVale(id, item)) return false;
+	const d = (item.dados ?? {}) as { tipo?: unknown; chave?: unknown; reg?: unknown };
+	// Um programa que abre com a conta da pessoa roda sem poderes de administrador.
+	if (d.tipo === 'chave')
+		return (
+			typeof d.reg !== 'string' ||
+			!d.reg
+				.split(/\r?\n/)
+				.filter((l) => /^\s*\[/.test(l))
+				.every((l) => /^\s*\[HKEY_CURRENT_USER\\/i.test(l))
+		);
+	return typeof d.chave !== 'string' || !DA_PESSOA.test(d.chave);
+}
+export const SEM_PROVA = 'O app não tem como garantir que este item é o que ele guardou. Confira e marque que confia para devolver';
+
+export function restaurarArquivos(id: string, confiar = false): { feitos: number; avisos: string[] } {
 	const avisos: string[] = [];
 	const restantes: Item[] = [];
 	let feitos = 0;
@@ -240,6 +274,7 @@ export function restaurarArquivos(id: string): { feitos: number; avisos: string[
 		}
 		try {
 			conferirDevolucao(id, item);
+			if (!confiar && semProva(id, item)) throw new Esperado(SEM_PROVA);
 			// Anotado, mas nunca movido (o arquivo estava em uso): não há o que devolver.
 			if (!fs.existsSync(item.destino)) continue;
 			const conflitos = devolver(item.destino, item.origem);
@@ -272,6 +307,7 @@ function resumir(ficha: Ficha, itens: Item[]): Backup {
 		bytes: itens.reduce((s, i) => s + (i.tipo === 'arquivo' ? i.bytes : 0), 0),
 		porDisco,
 		itens: itens.length,
+		semProva: itens.filter((i) => semProva(ficha.id, i)).length,
 		restauravel: ficha.tipo !== 'programas',
 	};
 }
