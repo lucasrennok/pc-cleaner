@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { DEFINICOES, definicao, inverso, operacoes, paraLer, type EstadoWindows } from '../../src/main/ajustes.ts';
 import { pastas } from '../../src/main/caminhos.ts';
 import { limitarProcessador } from '../../src/main/energia.ts';
-import { processosAbertos, script } from '../../src/main/executar.ts';
+import { powershell, processosAbertos, rodar, script } from '../../src/main/executar.ts';
 import { montarFicha, type HardwareBruto } from '../../src/main/ficha.ts';
 
 // Roda os scripts em um Windows de verdade, com o PowerShell 5.1. Muda o firewall e o registro, então só funciona
@@ -108,6 +108,24 @@ test('firewall: bloqueia um endereço, blinda e desfaz tudo', opcoes, async () =
 	await fazer([{ acao: 'liberarTemporarios' }, { acao: 'blindar', ligar: false }]);
 	assert.equal(await doApp(), 0);
 	assert.equal(await blindado(), false);
+});
+
+test('nome com * ou [ ] só mexe no item certo', opcoes, async () => {
+	const ps = async (c: string) => (await rodar(powershell(), ['-NoProfile', '-NonInteractive', '-Command', c])).saida.trim();
+	const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+	await ps(`foreach ($n in 'PCT*', 'PCT [a]', 'PCT a') { New-ItemProperty -LiteralPath '${RUN}' -Name $n -Value 'x' | Out-Null }
+		foreach ($n in 'PCCleaner-t [a]', 'PCCleaner-t a') { New-NetFirewallRule -Name $n -DisplayName 'teste' -Direction Inbound -Action Block | Out-Null }`);
+	const itens = ['PCT*', 'PCT [a]'].map((nome) => ({ tipo: 'inicializacao', chave: RUN, nome, forcar: true }));
+	const r = await script<{ ok: boolean; erro: string | null }[]>('registro-aplicar', { acao: 'remover', itens });
+	const f = await script<{ ok: boolean; erro: string | null }[]>('firewall-aplicar', [
+		{ acao: 'desligar', nome: 'PCCleaner-t [a]' },
+		{ acao: 'apagar', nome: 'PCCleaner-t [a]' },
+		{ acao: 'apagar', nome: 'PCCleaner-*' },
+	]);
+	assert.deepEqual([[...r, ...f].map((x) => x.ok)], [[true, true, true, true, false]], JSON.stringify([r, f]));
+	assert.equal(await ps(`(Get-Item '${RUN}').GetValueNames() | Where-Object { $_ -like 'PCT*' }`), 'PCT a');
+	assert.equal(await ps(`Get-NetFirewallRule -Name 'PCCleaner-t*' | ForEach-Object { $_.Name }`), 'PCCleaner-t a');
+	await ps(`Remove-ItemProperty -LiteralPath '${RUN}' -Name 'PCT a'; Remove-NetFirewallRule -Name 'PCCleaner-t a'`);
 });
 
 test('limite do processador: aplica e devolve', opcoes, async () => {

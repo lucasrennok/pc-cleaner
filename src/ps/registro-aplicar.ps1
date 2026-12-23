@@ -48,16 +48,16 @@ function Remover($i) {
             if (-not $i.forcar) { Exigir-Sumiu $k.GetValue($i.nome) }
             $d = @{ tipo = 'valor'; chave = $i.chave; nome = $i.nome; formato = [string]$k.GetValueKind($i.nome)
                 valor = [string]$k.GetValue($i.nome, '', 'DoNotExpandEnvironmentNames') }
-            Remove-ItemProperty -LiteralPath $i.chave -Name $i.nome -ErrorAction Stop
+            Remove-ItemProperty -LiteralPath $i.chave -Name (Nome-Exato $i.nome) -ErrorAction Stop
             # Sem isto, o Gerenciador de Tarefas continua lembrando do item
-            Remove-ItemProperty -LiteralPath $chavesAprovadas[$i.chave] -Name $i.nome
+            Remove-ItemProperty -LiteralPath $chavesAprovadas[$i.chave] -Name (Nome-Exato $i.nome)
             return $d
         }
         'aprovacao' {
             if ($chavesAprovadas.Values -notcontains $i.chave) { throw 'Chave invalida' }
             $v = (Get-Item $i.chave -ErrorAction Stop).GetValue($i.nome)
             if ($v -isnot [byte[]]) { throw 'O item ja nao existe' }
-            Remove-ItemProperty -LiteralPath $i.chave -Name $i.nome -ErrorAction Stop
+            Remove-ItemProperty -LiteralPath $i.chave -Name (Nome-Exato $i.nome) -ErrorAction Stop
             return @{ tipo = 'aprovacao'; chave = $i.chave; nome = $i.nome; valor = [Convert]::ToBase64String($v) }
         }
         'path' {
@@ -73,7 +73,7 @@ function Remover($i) {
             $regra = [string]$k.GetValue($i.chave)
             if ($regra -notmatch '\|App=([^|]+)\|') { throw 'A regra ja nao existe' }
             if (-not $i.forcar) { Exigir-Sumiu $Matches[1] }
-            Remove-NetFirewallRule -Name $i.chave -ErrorAction Stop
+            Achar-Regra $i.chave | Remove-NetFirewallRule -ErrorAction Stop
             return @{ tipo = 'firewall'; nome = $i.chave; regra = $regra }
         }
         default { throw 'Tipo desconhecido' }
@@ -112,6 +112,8 @@ function Devolver($d) {
         'path' {
             if (-not $chavesPath.ContainsKey($d.chave)) { throw 'Chave invalida' }
             $partes = @((Ler-Path $d.chave) -split ';' | Where-Object { $_ })
+            # O PATH do sistema nunca e vazio. Se veio vazio, a leitura falhou, e gravar apagaria o resto.
+            if (-not $partes.Count -and $d.chave -eq 'HKLM') { throw 'Nao deu para ler o PATH' }
             if ($partes -notcontains $d.parte) { Gravar-Path $d.chave ($partes + $d.parte) }
         }
         'firewall' { New-ItemProperty -LiteralPath $chaveFirewall -Name $d.nome -Value $d.regra -PropertyType String -ErrorAction Stop | Out-Null }

@@ -29,7 +29,8 @@ function global:Get-ItemProperty { param($Path, $LiteralPath, $Name) $c = Chave 
 function global:New-ItemProperty { param($Path, $LiteralPath, $Name, $Value, $PropertyType, [switch]$Force, $ErrorAction)
     if ($LiteralPath -like 'HKLM:*' -and $global:W.semAdmin) { throw 'Acesso negado' }; $global:W.registro[$LiteralPath][$Name] = $Value }
 function global:Set-ItemProperty { param($Path, $LiteralPath, $Name, $Value, $Type, $ErrorAction) $global:W.registro[$(if ($LiteralPath) { $LiteralPath } else { $Path })][$Name] = $Value }
-function global:Remove-ItemProperty { param($LiteralPath, $Name, $ErrorAction) if ($global:W.registro.ContainsKey($LiteralPath)) { $global:W.registro[$LiteralPath].Remove($Name) } }
+# Como no Windows, o nome aceita * ? e [ ], e leva todos os que baterem
+function global:Remove-ItemProperty { param($LiteralPath, $Name, $ErrorAction) $d = $global:W.registro[$LiteralPath]; if ($d) { foreach ($k in @($d.Keys)) { if ($k -like $Name) { $d.Remove($k) } } } }
 function global:reg.exe { Anotar "reg $($args[0])"; if ($args[0] -eq 'export') { [IO.File]::WriteAllText($args[2], "Windows Registry Editor Version 5.00`r`n`r`n[$($args[1] -replace '^HKLM', 'HKEY_LOCAL_MACHINE' -replace '^HKCU', 'HKEY_CURRENT_USER')]`r`n") }; $global:LASTEXITCODE = 0 }
 
 # ---------- Servicos e firewall ----------
@@ -38,9 +39,9 @@ function global:Set-Service { param($Name, $StartupType, $ErrorAction) $global:W
 function global:Start-Service { param($Name, $ErrorAction) $global:W.servicos[$Name].rodando = $true }
 function global:Stop-Service { param($Name, [switch]$Force, $ErrorAction) $global:W.servicos[$Name].rodando = $false }
 function global:New-NetFirewallRule { param($Name, $DisplayName, $Program, $RemoteAddress, $Direction, $Action, $ErrorAction) $global:W.regras[$Name] = @{ DisplayName = $DisplayName; alvo = "$Program$RemoteAddress"; Direction = $Direction; Action = $Action } }
-function global:Get-NetFirewallRule { param($Name, $ErrorAction) foreach ($k in @($global:W.regras.Keys)) { if ($k -like $Name) { [pscustomobject]@{ Name = $k; DisplayName = $global:W.regras[$k].DisplayName } } } }
-function global:Remove-NetFirewallRule { param($Name, [Parameter(ValueFromPipeline)]$InputObject) process { $n = $(if ($InputObject) { $InputObject.Name } else { $Name }); if (-not $global:W.regras.ContainsKey($n)) { throw 'Regra nao encontrada' }; $global:W.regras.Remove($n) } }
-function global:Set-NetFirewallRule { param($Name, $Enabled, $Profile, $ErrorAction) if (-not $global:W.regras.ContainsKey($Name)) { throw 'Regra nao encontrada' }; if ($Enabled) { $global:W.regras[$Name].Enabled = "$Enabled" }; if ($Profile) { $global:W.regras[$Name].Profile = "$Profile" } }
+function global:Get-NetFirewallRule { param($Name, $ErrorAction) foreach ($k in @($global:W.regras.Keys)) { if (-not $Name -or $k -like $Name) { [pscustomobject]@{ Name = $k; DisplayName = $global:W.regras[$k].DisplayName } } } }
+function global:Remove-NetFirewallRule { param($Name, [Parameter(ValueFromPipeline)]$InputObject) process { if ($InputObject) { $global:W.regras.Remove($InputObject.Name) } else { foreach ($k in @($global:W.regras.Keys)) { if ($k -like $Name) { $global:W.regras.Remove($k) } } } } }
+function global:Set-NetFirewallRule { param($Name, [Parameter(ValueFromPipeline)]$InputObject, $Enabled, $Profile) process { $r = $global:W.regras[$(if ($InputObject) { $InputObject.Name } else { $Name })]; if (-not $r) { throw 'Regra nao encontrada' }; if ($Enabled) { $r.Enabled = "$Enabled" }; if ($Profile) { $r.Profile = "$Profile" } } }
 function global:Set-NetFirewallProfile { param([switch]$All, $Name, $Enabled, $AllowInboundRules, $LogBlocked, $ErrorAction) Anotar "perfil$(if ($Name) { " $Name" }) Enabled=$Enabled AllowInboundRules=$AllowInboundRules LogBlocked=$LogBlocked" }
 
 # ---------- Consultas ----------

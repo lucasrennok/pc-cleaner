@@ -38,4 +38,13 @@ $raizesAppPaths = @('HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths',
 $chaveFirewall = 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'
 $chavesPath = @{ HKCU = 'HKCU:\Environment'; HKLM = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' }
 
+# Varios comandos entendem * ? [ ] como "qualquer coisa". Um item com esses sinais no nome levaria outros junto.
+function Nome-Exato($nome) { return [Management.Automation.WildcardPattern]::Escape([string]$nome) }
+# A regra do firewall com exatamente este nome. Regras criadas pelo Windows tem o caminho do programa no nome.
+function Achar-Regra($nome) {
+    $r = @($(if ([string]$nome -match '[*?\[\]`]') { Get-NetFirewallRule } else { Get-NetFirewallRule -Name $nome -ErrorAction Stop }) | Where-Object { $_.Name -eq $nome })
+    if ($r.Count -ne 1) { throw 'A regra nao foi encontrada' }
+    return $r[0]
+}
+
 function Ler-Path($hive) { return [string](Get-Item $chavesPath[$hive]).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }

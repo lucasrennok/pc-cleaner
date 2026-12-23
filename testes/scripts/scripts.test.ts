@@ -680,3 +680,42 @@ test('estabilidade: lê a memória virtual, os discos e quem está aberto', pula
 	});
 	assert.deepEqual(rodar('estabilidade', { soAbertos: true }, mundo).r, { abertos: ['Medal'], memoriaVirtual: null, discos: [] });
 });
+
+test('um nome com * ou [ ] não leva os vizinhos junto', pular, () => {
+	const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+	const { r, w } = rodar<Resposta>(
+		'registro-aplicar',
+		{
+			acao: 'remover',
+			itens: [
+				{ tipo: 'inicializacao', chave: RUN, nome: '*', forcar: true },
+				{ tipo: 'inicializacao', chave: RUN, nome: 'Jogo [beta]', forcar: true },
+			],
+		},
+		{ registro: { [RUN]: { '*': 'C:\\x.exe', 'Jogo [beta]': 'C:\\y.exe', Steam: 'C:\\steam.exe', 'Jogo b': 'C:\\z.exe' } } },
+	);
+	assert.deepEqual(
+		r.map((x) => x.ok),
+		[true, true],
+	);
+	assert.deepEqual(Object.keys(w.registro[RUN]!).sort(), ['Jogo b', 'Steam']);
+
+	// O Windows põe o caminho do programa no nome da regra, e pastas de jogos costumam ter colchetes.
+	const nome = 'TCP Query User{1}D:\\jogos\\Foo [v1]\\foo.exe';
+	const fw = rodar<Resposta>(
+		'firewall-aplicar',
+		[
+			{ acao: 'desligar', nome },
+			{ acao: 'desligar', nome: '*' },
+			{ acao: 'apagar', nome: 'PCCleaner-*' },
+		],
+		{ regras: { [nome]: { DisplayName: 'Foo' }, outra: { DisplayName: 'Outra' }, 'PCCleaner-1': { DisplayName: 'x' } } },
+	);
+	assert.deepEqual(
+		fw.r.map((x) => x.ok),
+		[true, false, false],
+	);
+	assert.equal(fw.w.regras[nome]!.Enabled, 'False');
+	assert.equal(fw.w.regras.outra!.Enabled, undefined);
+	assert.ok(fw.w.regras['PCCleaner-1']);
+});

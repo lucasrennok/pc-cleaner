@@ -14,7 +14,7 @@ if ($e.acao -eq 'ler') {
 $erro = $null
 try {
     if ($e.caminho -notmatch '^[A-Za-z]:\\[^"<>|*?]+\.exe$') { throw 'Caminho invalido' }
-    if ($null -eq $e.valor) { Remove-ItemProperty -LiteralPath $chave -Name $e.caminho -ErrorAction SilentlyContinue }
+    if ($null -eq $e.valor) { Remove-ItemProperty -LiteralPath $chave -Name (Nome-Exato $e.caminho) -ErrorAction SilentlyContinue }
     else {
         if (-not (Test-Path -LiteralPath $chave)) { New-Item -Path $chave -Force -ErrorAction Stop | Out-Null }
         New-ItemProperty -LiteralPath $chave -Name $e.caminho -Value ([string]$e.valor) -PropertyType String -Force -ErrorAction Stop | Out-Null
