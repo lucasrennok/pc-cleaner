@@ -19,6 +19,7 @@
 		"test:scripts": "node --test testes/scripts/scripts.test.ts",
 		"test:caos": "node --test testes/caos/caos.test.ts",
 		"test:telas": "node --test testes/telas/telas.test.ts",
+		"test:pessoas": "node --test \"testes/pessoas/*.test.ts\"",
 		"test:mutacao": "stryker run",
 		"test:windows": "node --test testes/windows/windows.test.ts",
 		"analisar": "bash ferramentas/analisar.sh",

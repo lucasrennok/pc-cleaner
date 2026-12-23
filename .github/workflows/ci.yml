@@ -43,6 +43,8 @@ jobs:
           node node_modules/electron/install.js
           npm run construir
           xvfb-run -a npm run test:telas
+      - name: Um grupo de pessoas usando o app
+        run: xvfb-run -a npm run test:pessoas
       - name: Mensagens dos commits
         if: github.event_name == 'pull_request'
         run: npx commitlint --from "$BASE" --to "$TOPO" --verbose
