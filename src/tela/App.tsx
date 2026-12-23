@@ -12,6 +12,7 @@ import {
 	CircleArrowUp,
 	Brush,
 	Eye,
+	FileCheck,
 	Gauge,
 	HardDrive,
 	ListX,
@@ -33,6 +34,7 @@ import { Configuracoes } from './abas/Configuracoes.tsx';
 import { Discos } from './abas/Discos.tsx';
 import { Firewall } from './abas/Firewall.tsx';
 import { Extensoes } from './abas/Extensoes.tsx';
+import { Integridade } from './abas/Integridade.tsx';
 import { Hardware } from './abas/Hardware.tsx';
 import { Limpeza } from './abas/Limpeza.tsx';
 import { Inicializacao, Registro } from './abas/Listas.tsx';
@@ -63,6 +65,7 @@ const ABAS = {
 	hardware: ['Dados do PC', Cpu],
 	seguranca: ['Segurança', ShieldCheck],
 	ameacas: ['Ameaças', Bug],
+	integridade: ['Integridade', FileCheck],
 	firewall: ['Firewall', BrickWallShield],
 	rede: ['Rede', Wifi],
 	atualizacoes: ['Atualizações', CircleArrowUp],
@@ -78,7 +81,7 @@ const SECOES: [string | null, Aba[]][] = [
 	[null, ['painel']],
 	['Limpar', ['limpeza', 'programas', 'inicializacao', 'extensoes', 'arquivos', 'registro']],
 	['Desempenho', ['otimizacao', 'temperaturas', 'hardware']],
-	['Proteger', ['senhas', 'seguranca', 'ameacas', 'firewall', 'rede', 'atualizacoes', 'vigia']],
+	['Proteger', ['senhas', 'seguranca', 'ameacas', 'integridade', 'firewall', 'rede', 'atualizacoes', 'vigia']],
 	[null, ['backups', 'configuracoes', 'erros']],
 ];
 
@@ -91,6 +94,7 @@ const TELAS: Record<Exclude<Aba, 'painel'>, () => React.JSX.Element> = {
 	registro: Registro,
 	seguranca: Seguranca,
 	ameacas: Ameacas,
+	integridade: Integridade,
 	firewall: Firewall,
 	rede: Rede,
 	atualizacoes: Atualizacoes,
@@ -112,8 +116,9 @@ const PRECISA: Partial<Record<Aba, Chave[]>> = {
 	otimizacao: ['otimizacao'],
 	seguranca: ['privacidade', 'seguranca'],
 	ameacas: ['ameacas', 'excecoes'],
+	integridade: ['integridade'],
 	firewall: ['firewall', 'bloqueados'],
-	rede: ['rede'],
+	rede: ['rede', 'aparelhos'],
 	atualizacoes: ['atualizacoes'],
 	backups: ['backups'],
 };
