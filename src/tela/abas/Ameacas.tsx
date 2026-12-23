@@ -1,6 +1,7 @@
 import { ExternalLink, ScanSearch, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { plural, tamanho } from '../../compartilhado/formato.ts';
+import type { Excecao } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
 import {
 	BarraSelecao,
@@ -38,7 +39,17 @@ export function Ameacas() {
 	const isolaveis = marcados.filter((i) => !i.bloqueio);
 	const [confiando, setConfiando] = useState(false);
 	const [nota, setNota] = useState('');
+	const [aceitando, setAceitando] = useState<Excecao | null>(null);
+	const minhas = dados.excecoes?.filter((e) => !e.situacao) ?? [];
+	const paraConfirmar = dados.excecoes?.filter((e) => e.situacao) ?? [];
+	const intrusas = paraConfirmar.filter((e) => e.situacao === 'intrusa');
 	const ativos = d?.antivirus.filter((a) => a.ligado) ?? [];
+
+	const aceitar = (caminho: string) =>
+		api
+			.confirmarExcecao(caminho)
+			.catch((x: Error) => avisar({ tipo: 'erro', titulo: 'Não deu para confirmar', linhas: [x.message] }))
+			.then(() => analisar('excecoes', 'ameacas'));
 
 	const antivirus = async () => {
 		setVerificando(true);
@@ -74,7 +85,42 @@ export function Ameacas() {
 				</button>
 			</div>
 			<Conteudo chave="ameacas" dados={d && [d]} vazio="">
-				<Secao primeira titulo="Arquivos suspeitos" conta={itens.length}>
+				{paraConfirmar.length > 0 && (
+					<Secao
+						primeira
+						titulo={intrusas.length ? 'Tentaram entrar na lista de falsos positivos' : 'Confirme os seus falsos positivos'}
+						conta={paraConfirmar.length}
+					>
+						<p className="fraco">
+							{intrusas.length
+								? 'Só você pode pôr algo na lista, clicando no app. Estes apareceram sozinhos, então não valem. Se não foi você, trate como suspeito.'
+								: 'O app agora protege esta lista, e não tem como saber quem pôs os itens antigos. Diga quais são seus.'}
+						</p>
+						{paraConfirmar.map((e) => (
+							<div key={e.caminho} className="linha">
+								<div className="linha-texto">
+									<strong>{e.caminho.split('\\').at(-1)}</strong> {e.situacao === 'intrusa' && <Etiqueta tom="perigo">Suspeito</Etiqueta>}
+									<p className="caminho" title={e.caminho}>
+										{e.caminho}
+									</p>
+									{e.aberto !== undefined && (
+										<p className={e.aberto ? 'texto-perigo' : ''}>
+											{e.aberto ? 'Há um programa com esse nome em execução agora.' : 'Não está em execução.'}
+										</p>
+									)}
+									{e.nota && <p>Nota: {e.nota}</p>}
+								</div>
+								<button className="botao" onClick={() => void api.tirarExcecao(e.caminho).then(() => analisar('excecoes', 'ameacas'))}>
+									Não é meu, tirar
+								</button>
+								<button className="botao" onClick={() => (e.situacao === 'intrusa' ? setAceitando(e) : void aceitar(e.caminho))}>
+									Fui eu
+								</button>
+							</div>
+						))}
+					</Secao>
+				)}
+				<Secao primeira={!paraConfirmar.length} titulo="Arquivos suspeitos" conta={itens.length}>
 					{itens.length === 0 && <p>Nenhum sinal suspeito em {plural(d?.verificados ?? 0, 'arquivo conferido', 'arquivos conferidos')}.</p>}
 					{itens.map((i) => (
 						<div key={i.id} className="linha">
@@ -107,12 +153,12 @@ export function Ameacas() {
 						</div>
 					))}
 				</Secao>
-				{(dados.excecoes?.length ?? 0) > 0 && (
-					<Secao titulo="Marcados como falso positivo" conta={dados.excecoes!.length}>
+				{minhas.length > 0 && (
+					<Secao titulo="Marcados como falso positivo" conta={minhas.length}>
 						<p className="fraco">
 							Só ficam fora da lista enquanto o arquivo for exatamente o mesmo. Se ele mudar, ou se surgir outro sinal, volta a aparecer.
 						</p>
-						{dados.excecoes?.map((e) => (
+						{minhas.map((e) => (
 							<div key={e.caminho} className="linha">
 								<div className="linha-texto">
 									<strong>{e.caminho.split('\\').at(-1)}</strong>
@@ -143,6 +189,21 @@ export function Ameacas() {
 					É falso positivo
 				</button>
 			</BarraSelecao>
+			{aceitando && (
+				<Dialogo
+					titulo="Foi você mesmo?"
+					confirmar="Fui eu, confiar"
+					perigoso
+					aoFechar={() => setAceitando(null)}
+					aoConfirmar={() => void aceitar(aceitando.caminho)}
+				>
+					<ListaConfirmacao itens={[{ nome: aceitando.caminho }]} />
+					<p>
+						Este item não passou pelo app. É normal se você trocou o arquivo da lista ou trouxe ele de outro PC. Se não lembra disso,
+						escolha Cancelar e depois "Não é meu, tirar".
+					</p>
+				</Dialogo>
+			)}
 			{confiando && (
 				<Dialogo
 					titulo={`Marcar ${plural(marcados.length, 'arquivo', 'arquivos')} como falso positivo?`}

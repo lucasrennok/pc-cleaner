@@ -1,8 +1,8 @@
 import path from 'node:path';
 import type { AnalisePrivacidade, Espiao, EspiaoAceito, UsoDeSensor } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
+import { listaComSelo } from './confianca.ts';
 import { codigoDoArquivo } from './excecoes.ts';
-import { guardado, objeto } from './guardar.ts';
 import { ipPublico } from './rede.ts';
 
 // Procura quem pode estar vendo, ouvindo, controlando ou usando o PC para minerar. Quase tudo aqui tem uso legítimo:
@@ -272,32 +272,38 @@ export const paraAssinar = (b: PrivacidadeBruta) => [
 
 // ---------- O que a pessoa já conferiu ----------
 
-const guarda = guardado('espioes-aceitos.json', (b): EspiaoAceito[] =>
-	(Array.isArray(b) ? b : []).filter((x): x is EspiaoAceito => {
-		const e = objeto(x);
-		return (
-			['id', 'nome', 'caminho', 'assinante', 'codigo', 'certeza', 'nota'].every((k) => typeof e[k] === 'string') &&
-			typeof e.quando === 'number'
-		);
-	}),
-);
-export const espioesAceitos = () => guarda.ler();
-export const tirarEspiaoAceito = (id: string) => guarda.gravar(guarda.ler().filter((e) => e.id !== id));
+const aceitosPelaPessoa = listaComSelo<EspiaoAceito>('espioes-aceitos.json', (e) => {
+	const texto = (k: string) => (typeof e[k] === 'string' ? e[k] : null);
+	const [id, nome, caminho, assinante, codigo, certeza, nota] = ['id', 'nome', 'caminho', 'assinante', 'codigo', 'certeza', 'nota'].map(
+		texto,
+	);
+	if (id == null || nome == null || caminho == null || assinante == null || codigo == null || certeza == null || nota == null) return null;
+	if (typeof e.quando !== 'number') return null;
+	return { id, nome, caminho, assinante, certeza: certeza as Espiao['certeza'], codigo, nota, quando: e.quando };
+});
+export const espioesAceitos = () => aceitosPelaPessoa.ler();
+export const tirarEspiaoAceito = (id: string) => aceitosPelaPessoa.tirar((e) => e.id === id);
 
 /** Com assinatura, vale enquanto o dono e o lugar forem os mesmos, e as atualizações passam. Sem ela, vale o arquivo exato. */
 export async function aceitarEspiao(e: Espiao, nota: string) {
 	const codigo = e.assinante || !e.caminho ? '' : await codigoDoArquivo(e.caminho).catch(() => '');
 	const { id, nome, caminho, assinante, certeza } = e;
-	guarda.gravar([
-		...guarda.ler().filter((x) => x.id !== id),
-		{ id, nome, caminho, assinante, certeza, codigo, nota: nota.trim().slice(0, 500), quando: Date.now() },
-	]);
+	aceitosPelaPessoa.por((x) => x.id === id, {
+		id,
+		nome,
+		caminho,
+		assinante,
+		certeza,
+		codigo,
+		nota: nota.trim().slice(0, 500),
+		quando: Date.now(),
+	});
 }
 
 const FORCA = { conhecido: 0, suspeita: 1, forte: 2 };
 /** Tira o que já foi aceito. Se algo mudou, volta para a lista dizendo isso. */
 export async function semAceitos(itens: Espiao[]): Promise<Espiao[]> {
-	const aceitos = guarda.ler();
+	const aceitos = aceitosPelaPessoa.validos();
 	const saida: Espiao[] = [];
 	for (const i of itens) {
 		const a = aceitos.find((x) => x.id === i.id);
