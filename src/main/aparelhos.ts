@@ -171,7 +171,7 @@ const baterDeVerdade = (ip: string, porta: number) =>
 			s.destroy();
 			ok(sim);
 		};
-		s.setTimeout(900, () => fim(false));
+		s.setTimeout(700, () => fim(false));
 		s.on('connect', () => fim(true));
 		s.on('error', () => fim(false));
 	});
@@ -189,6 +189,7 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 	const agora = f.agora ?? Date.now;
 	const bater = f.bater ?? baterDeVerdade;
 	const idDe = (chave: string) => createHash('sha1').update(`aparelho\0${chave}`).digest('hex').slice(0, 16);
+	let olhando: { parar: boolean } | null = null;
 	let atual: { rede: string; roteador: string; itens: Map<string, { chave: string; a: Aparelho }> } | null = null;
 
 	async function procurar(): Promise<Aparelho[]> {
@@ -209,7 +210,7 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 		const primeiraVez = !memoria[rede];
 		const m = (memoria[rede] ??= { criada: agora(), aparelhos: {} });
 		const tabela = lerTabela();
-		const portasDe = new Map([...(atual?.rede === rede ? atual.itens.values() : [])].map((x) => [x.chave, x.a.portas]));
+		const portasDe = new Map([...(atual?.rede === rede ? atual.itens.values() : [])].map((x) => [x.chave, x.a]));
 		const itens = new Map<string, { chave: string; a: Aparelho }>();
 		const novos: Aparelho[] = [];
 		const por = (chave: string, l: Lembrado, resto: Partial<Aparelho>) => {
@@ -228,7 +229,8 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 				agora: false,
 				primeira: l.primeira,
 				ultima: l.ultima,
-				portas: portasDe.get(chave) ?? null,
+				portas: portasDe.get(chave)?.portas ?? null,
+				portasCompletas: portasDe.get(chave)?.portasCompletas ?? false,
 				...resto,
 			};
 			a.tipo = tipoProvavel(a);
@@ -323,21 +325,43 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 			atual!.itens.delete(a.id);
 			return resposta();
 		},
-		/** Só olha quando a pessoa pede, e só aparelhos que o app achou nesta rede. */
-		verPortas: async (id: string): Promise<AnaliseAparelhos> => {
+		/** Só olha quando a pessoa pede, e só aparelhos que o app achou nesta rede. A completa tenta todas as portas TCP. */
+		verPortas: async (id: string, completa: boolean): Promise<AnaliseAparelhos> => {
 			const { a } = pegar(String(id));
 			if (!a.agora || ipPublico(a.ip)) throw new Esperado('Ele não está na rede agora');
-			f.avisar(`Olhando as portas de ${a.ip}`);
-			const portas = Object.keys(PORTAS).map(Number);
-			const abertas: number[] = [];
-			for (let i = 0; i < portas.length; i += 9) {
-				const parte = portas.slice(i, i + 9);
-				const sim = await Promise.all(parte.map((p) => bater(a.ip, p)));
-				abertas.push(...parte.filter((_p, n) => sim[n]));
+			if (olhando) throw new Esperado('Já há uma verificação de portas em andamento');
+			const minha = (olhando = { parar: false });
+			try {
+				const todas = completa === true;
+				const portas = todas ? Array.from({ length: 65_535 }, (_v, i) => i + 1) : Object.keys(PORTAS).map(Number);
+				const abertas: number[] = [];
+				let proxima = 0;
+				let dito = -1;
+				const trabalhar = async () => {
+					while (proxima < portas.length && !minha.parar) {
+						const porta = portas[proxima++]!;
+						if (await bater(a.ip, porta)) abertas.push(porta);
+						const parte = Math.floor((proxima / portas.length) * 100);
+						if (todas && parte !== dito) {
+							dito = parte;
+							f.avisar(`${parte}% das portas de ${a.ip}`);
+						}
+					}
+				};
+				// Muitas ao mesmo tempo podem travar um roteador simples, então há um teto.
+				await Promise.all(Array.from({ length: todas ? 256 : 9 }, trabalhar));
+				// Parada no meio, a lista estaria incompleta. Fica a que já havia.
+				if (minha.parar) return resposta();
+				a.portas = abertas.sort((x, y) => x - y).map((porta) => ({ porta, nome: PORTAS[porta] ?? '' }));
+				a.portasCompletas = todas;
+				a.tipo = tipoProvavel(a);
+				return resposta();
+			} finally {
+				olhando = null;
 			}
-			a.portas = abertas.map((porta) => ({ porta, nome: PORTAS[porta]! }));
-			a.tipo = tipoProvavel(a);
-			return resposta();
+		},
+		pararPortas: async () => {
+			if (olhando) olhando.parar = true;
 		},
 		abrirRoteador: async () => {
 			const ip = atual?.roteador ?? '';

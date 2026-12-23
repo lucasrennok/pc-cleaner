@@ -345,6 +345,8 @@ export interface Aparelho {
 	ultima: number;
 	/** Null enquanto a pessoa não pediu para olhar. */
 	portas: { porta: number; nome: string }[] | null;
+	/** As portas vieram da verificação completa, e não só das mais comuns. */
+	portasCompletas: boolean;
 }
 
 export interface AnaliseAparelhos {
@@ -1055,8 +1057,9 @@ export interface Api {
 	apelidarAparelho(id: string, apelido: string): Promise<AnaliseAparelhos>;
 	marcarAparelho(id: string, situacao: 'conhecido' | 'desconhecido'): Promise<AnaliseAparelhos>;
 	esquecerAparelho(id: string): Promise<AnaliseAparelhos>;
-	/** Tenta as portas mais comuns de um aparelho, só quando a pessoa pede. */
-	verPortas(id: string): Promise<AnaliseAparelhos>;
+	/** Tenta as portas mais comuns de um aparelho, ou todas as 65.535, só quando a pessoa pede. */
+	verPortas(id: string, completa: boolean): Promise<AnaliseAparelhos>;
+	pararPortas(): Promise<void>;
 	abrirRoteador(): Promise<void>;
 	/** Compara os arquivos do sistema com a última vez e confere as assinaturas. */
 	analisarIntegridade(): Promise<AnaliseIntegridade>;

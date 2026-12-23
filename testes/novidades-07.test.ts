@@ -213,7 +213,7 @@ function casa() {
 		roteador: async () => b.roteadorAgora,
 		procurar: async () => b,
 		interfaces: () => rede,
-		bater: async (ip, p) => ip === '192.168.0.9' && p === 8009,
+		bater: async (ip, p) => ip === '192.168.0.9' && (p === 8009 || p === 65_535),
 		abrirSite: async (u) => void sites.push(u),
 		anotar: (e) => void eventos.push(e),
 		avisar: () => {},
@@ -246,7 +246,13 @@ test('aparelhos: apelido, desconhecido e portas ficam, e quem saiu continua na l
 	const tv = r.itens[2]!;
 	assert.equal(tv.portas, null, 'as portas só são olhadas quando a pessoa pede');
 	await a.op.apelidarAparelho(tv.id, '  TV da sala ');
-	assert.deepEqual((await a.op.verPortas(tv.id)).itens.find((i) => i.id === tv.id)!.portas, [{ porta: 8009, nome: 'Chromecast' }]);
+	assert.deepEqual((await a.op.verPortas(tv.id, false)).itens.find((i) => i.id === tv.id)!.portas, [{ porta: 8009, nome: 'Chromecast' }]);
+	const parada = a.op.verPortas(tv.id, true);
+	await assert.rejects(a.op.verPortas(tv.id, false), /em andamento/);
+	await a.op.pararPortas();
+	assert.equal((await parada).itens.find((i) => i.id === tv.id)!.portasCompletas, false, 'parada no meio não vale como completa');
+	const todas = (await a.op.verPortas(tv.id, true)).itens.find((i) => i.id === tv.id)!;
+	assert.deepEqual([todas.portasCompletas, todas.portas!.map((p) => p.porta)], [true, [8009, 65_535]]);
 	assert.equal((await a.op.marcarAparelho(tv.id, 'desconhecido')).itens[0]!.id, tv.id, 'o desconhecido sobe para o topo');
 	await assert.rejects(a.op.marcarAparelho(r.itens[0]!.id, 'desconhecido'), /seu próprio aparelho/);
 	await assert.rejects(a.op.esquecerAparelho(tv.id), /está na rede agora/);
@@ -254,7 +260,7 @@ test('aparelhos: apelido, desconhecido e portas ficam, e quem saiu continua na l
 	relogio += 90 * 86_400_000;
 	const depois = (await a.op.analisarAparelhos()).itens.find((i) => i.id === tv.id)!;
 	assert.deepEqual([depois.apelido, depois.situacao, depois.agora], ['TV da sala', 'desconhecido', false]);
-	await assert.rejects(a.op.verPortas(tv.id), /não está na rede/);
+	await assert.rejects(a.op.verPortas(tv.id, false), /não está na rede/);
 	assert.equal(
 		(await a.op.esquecerAparelho(tv.id)).itens.some((i) => i.id === tv.id),
 		false,

@@ -80,11 +80,12 @@ function ComoTirar({ a, aoFechar }: { a: Aparelho; aoFechar(): void }) {
 }
 
 export function Aparelhos() {
-	const { dados, lendo, analisar, trocar, avisar } = useLoja();
+	const { dados, lendo, analisar, trocar, avisar, progresso } = useLoja();
 	const d = dados.aparelhos;
 	const [apelidando, setApelidando] = useState<Aparelho | null>(null);
 	const [estranho, setEstranho] = useState<Aparelho | null>(null);
 	const [olhando, setOlhando] = useState('');
+	const [escaneando, setEscaneando] = useState<Aparelho | null>(null);
 	const o = useOrdem(d?.itens ?? [], {
 		nome: nomeDe,
 		ip: (a) => a.ip,
@@ -98,9 +99,10 @@ export function Aparelhos() {
 			(e: Error) => avisar({ tipo: 'erro', titulo: e.message, linhas: [] }),
 		);
 	const ocupado = lendo.has('aparelhos');
-	const portas = (a: Aparelho) => {
+	const portas = (a: Aparelho, completa: boolean) => {
+		setEscaneando(null);
 		setOlhando(a.id);
-		void fazer(() => api.verPortas(a.id)).then(() => setOlhando(''));
+		void fazer(() => api.verPortas(a.id, completa)).then(() => setOlhando(''));
 	};
 	const estranhos = d?.itens.filter((a) => a.situacao === 'desconhecido' && a.agora).length ?? 0;
 	return (
@@ -149,23 +151,30 @@ export function Aparelhos() {
 								</td>
 								<td>{a.tipo || <span className="fraco">Sem pista</span>}</td>
 								<td>
-									{a.portas?.map((p) => (
+									{a.portas?.slice(0, 15).map((p) => (
 										<p key={p.porta}>
-											{p.porta} {p.nome}
+											{p.porta} {p.nome || 'Não é das comuns'}
 										</p>
 									))}
-									{a.portas?.length === 0 && <span className="fraco">Nenhuma das comuns</span>}
-									{!a.portas && a.agora && (
-										<button
-											className="botao"
-											disabled={olhando !== ''}
-											title="Tenta 27 portas comuns só neste aparelho. O antivírus dele pode avisar."
-											onClick={() => portas(a)}
-										>
-											{olhando === a.id ? <Loader2 className="gira" size={16} /> : <Radar size={16} />}
-											Escanear
-										</button>
-									)}
+									{a.portas && a.portas.length > 15 && <p title={a.portas.map((p) => p.porta).join(', ')}>e mais {a.portas.length - 15}</p>}
+									{a.portas?.length === 0 && <p>{a.portasCompletas ? 'Nenhuma aberta' : 'Nenhuma das comuns'}</p>}
+									{a.portas && <p className="fraco">{a.portasCompletas ? 'Verificação completa' : 'Verificação simples'}</p>}
+									{a.agora &&
+										(olhando === a.id ? (
+											<>
+												<p role="status">
+													<Loader2 className="gira" size={14} /> {progresso || 'Olhando as portas'}
+												</p>
+												<button className="botao" onClick={() => void api.pararPortas()}>
+													Parar
+												</button>
+											</>
+										) : (
+											<button className="botao" disabled={olhando !== ''} onClick={() => setEscaneando(a)}>
+												<Radar size={16} />
+												{a.portas ? 'De novo' : 'Escanear'}
+											</button>
+										))}
 								</td>
 								<td className="direita acoes-linha">
 									{a.papel === 'aparelho' && a.situacao !== 'conhecido' && (
@@ -203,6 +212,39 @@ export function Aparelhos() {
 					aoFechar={() => setApelidando(null)}
 					aoSalvar={(v) => void fazer(() => api.apelidarAparelho(apelidando.id, v))}
 				/>
+			)}
+			{escaneando && (
+				<Janela titulo={`Escanear as portas de ${nomeDe(escaneando)}`} aoFechar={() => setEscaneando(null)}>
+					<div className="dialogo-corpo">
+						<div className="linha">
+							<div className="linha-texto">
+								<strong>Simples</strong>
+								<p>As 27 portas mais comuns. Leva poucos segundos e já diz o que o aparelho é.</p>
+							</div>
+							<button className="botao principal" autoFocus onClick={() => portas(escaneando, false)}>
+								Verificação simples
+							</button>
+						</div>
+						<div className="linha">
+							<div className="linha-texto">
+								<strong>Completa</strong>
+								<p>Todas as 65.535 portas TCP. Leva de alguns segundos a uns 4 minutos, e dá para parar no meio.</p>
+							</div>
+							<button className="botao" onClick={() => portas(escaneando, true)}>
+								Verificação completa
+							</button>
+						</div>
+						<p className="fraco">
+							Escaneie só aparelhos seus. O antivírus deste PC ou do aparelho pode avisar, porque um invasor faria o mesmo. Na completa, um
+							roteador simples pode ficar lento enquanto isso.
+						</p>
+						<div className="acoes">
+							<button className="botao" onClick={() => setEscaneando(null)}>
+								Cancelar
+							</button>
+						</div>
+					</div>
+				</Janela>
 			)}
 			{estranho && <ComoTirar a={estranho} aoFechar={() => setEstranho(null)} />}
 		</Secao>

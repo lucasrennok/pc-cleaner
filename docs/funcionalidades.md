@@ -93,7 +93,7 @@ Na primeira vez, o app anota o código SHA-256 de cada arquivo. Depois, compara.
 ### Aparelhos na rede
 
 - Mostra IP, MAC, fabricante, nome, modelo e o tipo provável, que é um palpite.
-- **Escanear** tenta 27 portas comuns, só no aparelho escolhido e só quando você pede.
+- **Escanear** olha as portas TCP do aparelho escolhido, só quando você pede. A verificação simples tenta 27 portas comuns, e a completa, todas as 65.535.
 - **Não reconheço** deixa o aparelho em vermelho e ensina a bloquear no roteador. O app não derruba ninguém da rede.
 - Cada rede tem a sua lista, e ela fica cifrada com a sua conta do Windows.
 

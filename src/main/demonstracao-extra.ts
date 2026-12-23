@@ -12,6 +12,7 @@ type Extra = Pick<
 	| 'marcarAparelho'
 	| 'esquecerAparelho'
 	| 'verPortas'
+	| 'pararPortas'
 	| 'abrirRoteador'
 	| 'analisarIntegridade'
 	| 'aceitarArquivos'
@@ -63,7 +64,7 @@ export function criarDemonstracaoExtra(espera: <T>(valor: T, texto?: string) => 
 				},
 				'Perguntando quem está na rede',
 			),
-		bater: async (ip, porta) => (ip === '192.168.0.47' ? porta === 554 || porta === 80 : porta === 80),
+		bater: async (ip, porta) => (ip === '192.168.0.47' ? porta === 554 || porta === 80 || porta === 34567 : porta === 80),
 		abrirSite: async () => {},
 		anotar: () => {},
 		avisar: () => {},
