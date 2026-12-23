@@ -31,7 +31,7 @@ import type {
 	Programa,
 	Resultado,
 } from '../compartilhado/tipos.ts';
-import { aoProgredir, api } from './api.ts';
+import { aoMudarConfig, aoProgredir, api } from './api.ts';
 
 // Guarda o que cada aba analisou, para trocar de aba não perder nada.
 
@@ -155,6 +155,7 @@ export function ProvedorLoja({ inicial, children }: { inicial: Estado; children:
 	const reler = useRef(new Set<Chave>());
 
 	useEffect(() => aoProgredir((p) => setProgresso(p.texto)), []);
+	useEffect(() => aoMudarConfig(() => void api.estado().then(setEstado)), []);
 	// Um botão que falha sem ninguém tratar pareceria quebrado: a pessoa clica e nada acontece.
 	useEffect(() => {
 		const falhou = (e: PromiseRejectionEvent) => {

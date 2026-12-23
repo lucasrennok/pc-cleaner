@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG_PADRAO, type Config, type TarefaVigia } from '../compartilhado/tipos.ts';
+import { CONFIG_PADRAO, TAMANHOS, type Config, type TarefaVigia } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
 import { gravarInteiro } from './guardar.ts';
 import { registrarErro } from './log.ts';
@@ -17,6 +17,7 @@ export function validarConfig(bruta: unknown): Config {
 	const vigiar = (typeof c.vigiar === 'object' && c.vigiar !== null ? c.vigiar : {}) as Partial<Record<TarefaVigia, unknown>>;
 	return {
 		tema: c.tema === 'claro' || c.tema === 'sistema' ? c.tema : 'escuro',
+		tamanho: TAMANHOS.find((t) => t === c.tamanho) ?? p.tamanho,
 		discos: Array.isArray(c.discos) ? c.discos.filter((d): d is string => typeof d === 'string' && /^[A-Z]:$/.test(d)) : [],
 		diasBackup: inteiro(c.diasBackup, 1, 365, p.diasBackup),
 		apagarVencidos: c.apagarVencidos === true,
@@ -24,6 +25,7 @@ export function validarConfig(bruta: unknown): Config {
 		diasSemUso: inteiro(c.diasSemUso, 30, 1825, p.diasSemUso),
 		minimoArquivoMB: inteiro(c.minimoArquivoMB, 50, 102400, p.minimoArquivoMB),
 		mostrarProtegidos: c.mostrarProtegidos === true,
+		pontoRestauracao: c.pontoRestauracao !== false,
 		ficarNaBandeja: c.ficarNaBandeja !== false,
 		procurarVersoes: c.procurarVersoes !== false,
 		navegador: c.navegador === 'edge' ? 'edge' : 'padrao',

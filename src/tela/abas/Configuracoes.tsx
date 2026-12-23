@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CONFIG_PADRAO, type Config } from '../../compartilhado/tipos.ts';
+import { CONFIG_PADRAO, TAMANHOS, type Config } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
 import { Cabecalho, Campo } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
@@ -68,6 +68,16 @@ export function Configuracoes() {
 						<option value="escuro">Escuro</option>
 						<option value="claro">Claro</option>
 						<option value="sistema">Igual ao Windows</option>
+					</select>
+				</Campo>
+
+				<Campo nome="Tamanho do texto" texto="Aumenta tudo no app. Também dá com Ctrl e as teclas + e -, e Ctrl 0 volta ao normal.">
+					<select value={c.tamanho} onChange={(e) => mudar({ tamanho: Number(e.target.value) })}>
+						{TAMANHOS.map((t) => (
+							<option key={t} value={t}>
+								{t}%
+							</option>
+						))}
 					</select>
 				</Campo>
 
@@ -146,6 +156,13 @@ export function Configuracoes() {
 				</Campo>
 				<Campo nome="Excluir backups vencidos sozinho" texto="Desligado, o app avisa quando um vence e você decide na aba Backups.">
 					<input type="checkbox" checked={c.apagarVencidos} onChange={(e) => mudar({ apagarVencidos: e.target.checked })} />
+				</Campo>
+
+				<Campo
+					nome="Criar ponto de restauração do Windows"
+					texto="Antes de mexer no registro ou em um ajuste do sistema, além do backup do app. Leva até 1 minuto, só uma vez por dia, e precisa do app aberto como administrador."
+				>
+					<input type="checkbox" checked={c.pontoRestauracao} onChange={(e) => mudar({ pontoRestauracao: e.target.checked })} />
 				</Campo>
 
 				<h2>Proteção</h2>

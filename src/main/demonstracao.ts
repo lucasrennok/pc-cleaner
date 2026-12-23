@@ -127,6 +127,9 @@ type SoTela =
 	| 'excluirSenha'
 	| 'gerarSenha'
 	| 'salvarCopiaCofre'
+	| 'copiaAutomatica'
+	| 'ligarCopiaAutomatica'
+	| 'desligarCopiaAutomatica'
 	| 'usarCopiaCofre'
 	| 'juntarCopiaCofre'
 	| 'senhasNaTela'
@@ -166,6 +169,7 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 			bytes: 6.4 * GB,
 			porDisco: { 'C:': 6.4 * GB },
 			itens: 212,
+			semProva: 1,
 			restauravel: true,
 		},
 		{
@@ -177,6 +181,7 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 			bytes: 0,
 			porDisco: {},
 			itens: 3,
+			semProva: 0,
 			restauravel: true,
 		},
 		{
@@ -188,6 +193,7 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 			bytes: 0,
 			porDisco: {},
 			itens: 1,
+			semProva: 0,
 			restauravel: false,
 		},
 	];

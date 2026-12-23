@@ -122,6 +122,7 @@ const PRECISA: Partial<Record<Aba, Chave[]>> = {
 	rede: ['rede', 'aparelhos'],
 	atualizacoes: ['atualizacoes'],
 	backups: ['backups'],
+	hardware: ['hardware'],
 };
 
 /** Acha o item na aba, rola até ele e destaca por alguns segundos. Espera a análise terminar. */

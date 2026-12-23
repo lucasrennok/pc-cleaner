@@ -3,6 +3,7 @@ import type { Api, Progresso } from '../compartilhado/tipos.ts';
 interface Ponte {
 	chamar(metodo: string, ...args: unknown[]): Promise<{ ok: true; valor: unknown } | { ok: false; erro: string }>;
 	aoIr(ouvir: () => void): () => void;
+	aoMudarConfig(ouvir: () => void): () => void;
 	aoProgredir(ouvir: (p: Progresso) => void): () => void;
 }
 declare global {
@@ -22,4 +23,5 @@ export const api = new Proxy({} as Api, {
 });
 
 export const aoIr = (ouvir: () => void) => window.ponte.aoIr(ouvir);
+export const aoMudarConfig = (ouvir: () => void) => window.ponte.aoMudarConfig(ouvir);
 export const aoProgredir = (ouvir: (p: Progresso) => void) => window.ponte.aoProgredir(ouvir);
