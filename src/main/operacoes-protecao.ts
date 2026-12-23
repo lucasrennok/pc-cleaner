@@ -31,7 +31,7 @@ import {
 	ehExposto,
 	fonteTrocada,
 	lerOrigem,
-	lerVersao,
+	versaoQueFicou,
 	lerWinget,
 	semSuporte,
 	versoesConhecidas,
@@ -61,7 +61,7 @@ import { codigosDoPacote, scriptProprio } from './integridade.ts';
 import { Esperado, registrarErro, textoDoErro } from './log.ts';
 import { identificarLocal, lerBloqueios, lerDono, type AparelhosBrutos } from './origens.ts';
 import type { ProgramaBruto } from './programas.ts';
-import { motivoProtegido } from './protecao.ts';
+import { motivoProtegidoDeVerdade } from './protecao.ts';
 import type { Analises } from './relatorio.ts';
 import {
 	agruparPorPrograma,
@@ -158,7 +158,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 				onde: a.onde,
 				bytes: a.bytes,
 				aberto: a.processos.length > 0,
-				bloqueio: motivoProtegido(a.caminho),
+				bloqueio: motivoProtegidoDeVerdade(a.caminho),
 			};
 			ameacas.set(id, ameaca);
 			return [ameaca];
@@ -171,7 +171,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 
 	async function analisarAmeacas(): Promise<AnaliseAmeacas> {
 		ctx.avisar('Conferindo a assinatura dos programas');
-		const d = await script<AmeacasBrutas>('ameacas', {});
+		const d = await script<AmeacasBrutas>('ameacas', { baixados: pastas.baixados, mesa: pastas.mesa });
 		ameacas.clear();
 		const itens = lista(d.itens);
 		return {
@@ -187,7 +187,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 			const caminhos = ids.map((id) => pegar(id, ameacas).caminho);
 			const r = vazio();
 			const livres = caminhos.filter((c) => {
-				const motivo = motivoProtegido(c);
+				const motivo = motivoProtegidoDeVerdade(c);
 				if (motivo) r.avisos.push(`${c}: ${motivo}. Peça uma verificação ao antivírus.`);
 				return !motivo;
 			});
@@ -639,7 +639,8 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		versaoInstalada: async (pacote) => {
 			// Dá tempo de o instalador interrompido soltar o que estava usando.
 			await esperar(2000);
-			return lerVersao((await rodar(winget(), ['list', ...comPacote(pacote)])).saida, pacote);
+			const { codigo, saida } = await rodar(winget(), ['list', ...comPacote(pacote)]);
+			return versaoQueFicou(codigo, saida, pacote);
 		},
 		instalarVersao: async (pacote, versao) => {
 			const { codigo, saida } = await rodar(winget(), [
@@ -732,8 +733,8 @@ export function criarProtecao(ctx: ContextoProtecao) {
 						pastas.localLow,
 						pastas.programData,
 						pastas.documentos,
-						path.join(casa, 'Desktop'),
-						path.join(casa, 'Downloads'),
+						pastas.mesa,
+						pastas.baixados,
 						path.join(path.dirname(casa), 'Public'),
 					]),
 				].filter(Boolean),

@@ -160,6 +160,9 @@ export function criarMedidor(f: FerramentasMedidor) {
 			medindo = { jogo: alvo.nome, comeca, termina: comeca + tempo * 1000 };
 			try {
 				const exe = await preparar();
+				// Baixar o medidor, na primeira vez, não pode comer os 10 segundos de voltar para o jogo.
+				const agoraSim = agora() + ESPERA * 1000;
+				medindo = { jogo: alvo.nome, comeca: agoraSim, termina: agoraSim + tempo * 1000 };
 				void medir(alvo, tempo, momento === 'depois' ? 'depois' : 'antes', exe)
 					.catch((e: unknown) => {
 						registrarErro('medir FPS', e);

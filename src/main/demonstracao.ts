@@ -14,6 +14,7 @@ import type {
 	Resultado,
 } from '../compartilhado/tipos.ts';
 
+import { Esperado } from './log.ts';
 import { criarDemonstracaoExtra } from './demonstracao-extra.ts';
 import { lerBloqueios } from './origens.ts';
 import { problemasDoPc } from './problemas.ts';
@@ -906,7 +907,8 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 		apagarArquivos: (ids) => feito(ids, 2.7 * GB),
 		backups: () => espera(backups),
 		detalharBackup: async (id) => {
-			const backup = backups.find((b) => b.id === id)!;
+			const backup = backups.find((b) => b.id === id);
+			if (!backup) throw new Esperado('Este backup não existe mais');
 			return {
 				backup,
 				total: 2,

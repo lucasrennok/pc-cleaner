@@ -200,18 +200,22 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 	function ajustarDetector() {
 		const ligar = ctx.config().detectarJogos;
 		if (ligar && !observador) {
-			observador = conversar(
+			const este: Conversa = conversar(
 				'jogo',
 				(l) => jogo.frente(l as Frente),
 				() => {
+					// Desligado e ligado de novo em seguida, já há outro no lugar, e este só terminou de fechar.
+					if (observador !== este) return;
 					observador = null;
 					// Tenta de novo algumas vezes, sem insistir para sempre em um PC que não deixa.
 					if (ctx.config().detectarJogos && ++quedas <= 3) setTimeout(ajustarDetector, 30_000);
 				},
 			);
+			observador = este;
 		} else if (!ligar && observador) {
-			void observador.fechar();
+			const antigo = observador;
 			observador = null;
+			void antigo.fechar();
 			quedas = 0;
 		}
 		// O prazo do modo jogo vale mesmo sem o detector.
@@ -294,6 +298,7 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 			if (d.precisaAdmin && !ctx.administrador) throw new Error('Este ajuste precisa do app aberto como administrador');
 			const guardados = originais.ler();
 			let ops: Op[];
+			let novo = false;
 			if (acao === 'voltar') {
 				if (!guardados[id]) throw new Error('O app não mudou este ajuste');
 				ops = guardados[id];
@@ -303,12 +308,14 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 				if (!existe(d, w)) throw new Error('Este PC não tem este ajuste');
 				ops = operacoes(d, w, true);
 				// Guarda o valor antigo antes de mudar. Se já havia um guardado, ele é o original de verdade.
+				novo = !(id in guardados);
 				guardados[id] ??= inverso(ops, w);
 				originais.gravar(guardados);
 			}
 			const r = await aplicar(ops);
 			const erros = ops.map((_o, i) => r[i]).filter((x) => !x?.ok);
-			if (acao === 'voltar' && !erros.length) {
+			// Voltou por completo, ou nem chegou a mudar: não há o que desfazer depois.
+			if ((acao === 'voltar' && !erros.length) || (novo && erros.length === ops.length)) {
 				delete guardados[id];
 				originais.gravar(guardados);
 			}
