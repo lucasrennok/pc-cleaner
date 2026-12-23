@@ -13,7 +13,16 @@ export function gravarInteiro(arquivo: string, texto: string) {
 	} finally {
 		fs.closeSync(d);
 	}
-	fs.renameSync(novo, arquivo);
+	for (let i = 1; ; i++) {
+		try {
+			fs.renameSync(novo, arquivo);
+			return;
+		} catch (erro) {
+			// No Windows, o antivírus pode estar lendo o arquivo neste instante.
+			if (i >= 6 || !['EPERM', 'EACCES', 'EBUSY'].includes((erro as NodeJS.ErrnoException).code ?? '')) throw erro;
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * i);
+		}
+	}
 }
 
 /** Lê um arquivo escolhido pela pessoa. Mede e lê o mesmo arquivo aberto, para ele não ser trocado entre as duas coisas. */

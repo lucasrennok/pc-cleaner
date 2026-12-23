@@ -5,7 +5,7 @@ import type { CofreAntigo, EstadoCofre, OpcoesSenha, Senha, SenhaNova } from '..
 import { pastas } from './caminhos.ts';
 import { gravarInteiro, lerAte } from './guardar.ts';
 import { chaveDaConta, chaveSemSenha, type ContaImportada } from './importar-senhas.ts';
-import { Esperado } from './log.ts';
+import { Esperado, registrarErro } from './log.ts';
 
 // As senhas ficam cifradas com AES-256-GCM por uma chave aleatória. Essa chave também fica cifrada, por outra
 // que o scrypt calcula a partir da senha mestra. Trocar a senha mestra troca só o segundo cadeado.
@@ -142,7 +142,24 @@ export function criarCofre(
 	let tentando = false;
 
 	const existe = () => fs.existsSync(arquivo());
-	const ler = () => conferirArquivo(JSON.parse(fs.readFileSync(arquivo(), 'utf8')));
+	const lerDe = (onde: string) => conferirArquivo(JSON.parse(fs.readFileSync(onde, 'utf8')));
+	/** Um disco com defeito pode estragar o arquivo. A versão de antes da última mudança fica ao lado, também cifrada. */
+	function ler(): Arquivo {
+		try {
+			return lerDe(arquivo());
+		} catch (erro) {
+			let anterior: Arquivo;
+			try {
+				anterior = lerDe(`${arquivo()}.anterior`);
+			} catch {
+				throw erro;
+			}
+			registrarErro('ler senhas, usando a versão anterior', erro);
+			fs.copyFileSync(arquivo(), `${arquivo()}.estragado`);
+			gravarInteiro(arquivo(), JSON.stringify(anterior));
+			return anterior;
+		}
+	}
 
 	function trancar() {
 		if (!aberto) return;
@@ -323,7 +340,7 @@ export function criarCofre(
 				fs.mkdirSync(pastaAntigos(), { recursive: true });
 				fs.renameSync(arquivo(), path.join(pastaAntigos(), `${agora()}.cofre`));
 			} else fs.rmSync(arquivo());
-			fs.rmSync(`${arquivo()}.anterior`, { force: true });
+			for (const n of ['anterior', 'estragado']) fs.rmSync(`${arquivo()}.${n}`, { force: true });
 			codigo = null;
 			return estado();
 		},

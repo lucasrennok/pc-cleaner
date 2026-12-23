@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_PADRAO, type Config, type TarefaVigia } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
+import { gravarInteiro } from './guardar.ts';
 import { registrarErro } from './log.ts';
 
 const arquivo = () => path.join(pastas.dados, 'config.json');
@@ -52,6 +53,6 @@ export function lerConfig(): Config {
 
 export function gravarConfig(mudancas: Partial<Config>): Config {
 	const nova = validarConfig({ ...lerConfig(), ...mudancas });
-	fs.writeFileSync(arquivo(), JSON.stringify(nova, null, '\t'));
+	gravarInteiro(arquivo(), JSON.stringify(nova, null, '\t'));
 	return nova;
 }
