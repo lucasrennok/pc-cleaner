@@ -91,6 +91,21 @@ export function caminhoDoScript(nome: string): string {
 	return arquivo;
 }
 
+const MIN = 60_000;
+/** Só os que leem. Um que muda o PC, ou que espera a pessoa em uma janela, nunca é interrompido no meio. */
+const PRAZO: Record<string, number> = { 'windows-update': 20 * MIN, drivers: 20 * MIN, ameacas: 15 * MIN, vigiados: 15 * MIN };
+const SEM_PRAZO = new Set([
+	'ajustes',
+	'desinstalar',
+	'encerrar',
+	'firewall-aplicar',
+	'placa-jogo',
+	'programas-jogo',
+	'reabrir-admin',
+	'registro-aplicar',
+]);
+export const prazoDe = (nome: string) => (SEM_PRAZO.has(nome) ? null : (PRAZO[nome] ?? 5 * MIN));
+
 /**
  * Roda um dos scripts de src/ps. A entrada e a saída passam por arquivos JSON, e não pela linha de
  * comando, para nomes de programas e caminhos nunca serem interpretados como comando.
@@ -99,9 +114,11 @@ export async function script<T>(nome: string, entrada: unknown = null): Promise<
 	const base = path.join(pastas.dados, `tmp-${randomUUID()}`);
 	const arqEntrada = `${base}-entrada.json`;
 	const arqSaida = `${base}-saida.json`;
+	let relogio: NodeJS.Timeout | undefined;
+	let passou = false;
 	try {
 		fs.writeFileSync(arqEntrada, JSON.stringify(entrada));
-		const { codigo, saida } = await rodar(powershell(), [
+		const p = iniciar(powershell(), [
 			'-NoProfile',
 			'-NonInteractive',
 			'-ExecutionPolicy',
@@ -113,11 +130,32 @@ export async function script<T>(nome: string, entrada: unknown = null): Promise<
 			'-Saida',
 			arqSaida,
 		]);
+		const prazo = prazoDe(nome);
+		// Uma parte do Windows pode travar e nunca responder. Sem isto, a análise ficaria rodando para sempre.
+		if (prazo)
+			relogio = setTimeout(() => {
+				passou = true;
+				void p.parar();
+			}, prazo);
+		const { codigo, saida } = await p.fim;
+		if (passou) throw new Error(`O Windows demorou demais para responder (${nome}). Tente de novo ou reinicie o PC.`);
 		if (!fs.existsSync(arqSaida)) throw new Error(`O script ${nome} falhou (código ${codigo}): ${saida.trim().slice(0, 1000)}`);
 		return desembrulhar(JSON.parse(fs.readFileSync(arqSaida, 'utf8'))) as T;
 	} finally {
+		clearTimeout(relogio);
 		fs.rmSync(arqEntrada, { force: true });
 		fs.rmSync(arqSaida, { force: true });
+	}
+}
+
+/** Se o PC desligou no meio de uma leitura, o arquivo de passagem ficou para trás. */
+export function limparPassagem() {
+	try {
+		for (const n of fs.readdirSync(pastas.dados))
+			if (/^(tmp-[0-9a-f-]{36}-(entrada|saida)\.json|fps-[0-9a-f-]{36}\.csv)$/.test(n))
+				fs.rmSync(path.join(pastas.dados, n), { force: true });
+	} catch {
+		// Fica para a próxima vez.
 	}
 }
 

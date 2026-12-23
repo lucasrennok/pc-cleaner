@@ -21,7 +21,8 @@ export function listarErros(): ErroRegistrado[] {
 		} catch {
 			continue;
 		}
-		const primeira = String(e.detalhe).split('\n')[0]!;
+		if (typeof e?.detalhe !== 'string') continue;
+		const primeira = e.detalhe.split('\n')[0]!;
 		const igual = saida.find((x) => x.onde === e.onde && x.detalhe.split('\n')[0] === primeira);
 		if (igual) {
 			igual.vezes++;

@@ -59,6 +59,10 @@ export function criarProcuraDeVersao(f: {
 			headers: { accept: 'application/vnd.github+json', 'user-agent': 'pc-cleaner' },
 			signal: AbortSignal.timeout(15_000),
 			redirect: 'error',
+		}).catch((erro: unknown) => {
+			// Ao ligar o PC, o Wi-Fi ainda pode não ter conectado. Tenta de novo na próxima volta, e não em 12 horas.
+			quando = 0;
+			throw erro;
 		});
 		// 404: o repositório ainda é privado ou não tem nenhuma versão publicada.
 		if (r.status === 404) return (nova = null);

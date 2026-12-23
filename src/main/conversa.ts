@@ -22,12 +22,14 @@ export function conversar(nome: string, aoLer?: (linha: unknown) => void, aoSair
 	let esperando: { ok(v: unknown): void; falha(e: Error): void } | null = null;
 	let erros = '';
 	let fechado = false;
+	let respondeu = false;
 	p.stderr.setEncoding('utf8');
 	p.stderr.on('data', (d) => (erros = (erros + d).slice(-2000)));
 	p.stdin.on('error', () => {});
 	createInterface({ input: p.stdout }).on('line', (l) => {
 		try {
 			const v = JSON.parse(l) as unknown;
+			respondeu = true;
 			if (aoLer) aoLer(v);
 			else esperando?.ok(v);
 		} catch (erro) {
@@ -50,8 +52,9 @@ export function conversar(nome: string, aoLer?: (linha: unknown) => void, aoSair
 		pedir(pedido) {
 			if (fechado) return Promise.reject(new Error(`O script ${nome} parou`));
 			return new Promise((ok, falha) => {
-				// A primeira resposta demora mais, porque o PowerShell ainda está abrindo.
-				const t = setTimeout(() => falha(new Error('Os sensores não responderam a tempo')), 30_000);
+				// A primeira resposta demora mais, porque o PowerShell ainda está abrindo. Depois, um teste de estresse não
+				// pode ficar meio minuto sem ninguém olhando a temperatura.
+				const t = setTimeout(() => falha(new Error('Os sensores não responderam a tempo')), respondeu ? 10_000 : 30_000);
 				esperando = {
 					ok: (v) => (clearTimeout(t), ok(v)),
 					falha: (e) => (clearTimeout(t), falha(e)),

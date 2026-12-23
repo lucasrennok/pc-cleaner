@@ -25,7 +25,7 @@ import { gravarConfig, lerConfig } from './config.ts';
 import { conversar } from './conversa.ts';
 import { buscarFalso, criarDemonstracao } from './demonstracao.ts';
 import { limitarProcessador } from './energia.ts';
-import { processosAbertos, rodar, script } from './executar.ts';
+import { limparPassagem, processosAbertos, rodar, script } from './executar.ts';
 import { quemDisputa } from './disputa.ts';
 import { ehConfiavel } from './bloqueados.ts';
 import { limparErros, lerLogBruto, listarErros } from './erros.ts';
@@ -53,6 +53,8 @@ app.commandLine.appendSwitch('no-proxy-server');
 app.setPath('userData', demonstracao ? path.join(app.getPath('temp'), 'pc-cleaner-demo') : path.join(pastas.local, 'PC Cleaner'));
 pastas.dados = app.getPath('userData');
 pastas.documentos = app.getPath('documents');
+pastas.baixados = app.getPath('downloads');
+pastas.mesa = app.getPath('desktop');
 pastas.scripts = app.isPackaged ? path.join(process.resourcesPath, 'ps') : path.join(app.getAppPath(), 'src', 'ps');
 pastas.trabalhador = path.join(import.meta.dirname, 'trabalhador.cjs').replace('app.asar', 'app.asar.unpacked');
 fs.mkdirSync(pastas.dados, { recursive: true });
@@ -101,6 +103,8 @@ let saindo = false;
 /** Escondida, a janela guarda as análises. Depois de meia hora é descartada, para liberar memória. */
 const ESCONDIDA_POR = 30 * 60_000;
 let descartar: NodeJS.Timeout | null = null;
+/** Quando a tela caiu pela última vez, para não ficar reabrindo sem parar. */
+let telaCaiu = 0;
 
 /** Para onde levar a pessoa quando ela clica em uma notificação do Windows. */
 let destinoPendente: Destino | null = null;
@@ -139,6 +143,14 @@ function abrirJanela() {
 	});
 	janela.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 	janela.webContents.on('will-navigate', (e) => e.preventDefault());
+	// Se a tela cair, por falta de memória ou defeito do driver de vídeo, abre outra no lugar da janela em branco.
+	janela.webContents.on('render-process-gone', (_e, d) => {
+		if (d.reason === 'clean-exit' || saindo) return;
+		registrarErro('a tela parou', new Error(`${d.reason}, código ${d.exitCode}`));
+		janela?.destroy();
+		if (Date.now() - telaCaiu > 60_000) abrirJanela();
+		telaCaiu = Date.now();
+	});
 	janela.once('ready-to-show', () => {
 		janela?.show();
 		marcarIcones();
@@ -179,6 +191,7 @@ async function iniciar() {
 			fechar: (t) => safeStorage.encryptString(t).toString('base64'),
 			abrir: (t) => safeStorage.decryptString(Buffer.from(t, 'base64')),
 		});
+	limparPassagem();
 	const administrador = await ehAdministrador();
 	const { exclusivo } = criarTravas();
 	const { op, caminhoDoItem, cuidarDosVencidos, analises } = criarOperacoes({ administrador, avisar, exclusivo });
