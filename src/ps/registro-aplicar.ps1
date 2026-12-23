@@ -48,16 +48,16 @@ function Remover($i) {
             if (-not $i.forcar) { Exigir-Sumiu $k.GetValue($i.nome) }
             $d = @{ tipo = 'valor'; chave = $i.chave; nome = $i.nome; formato = [string]$k.GetValueKind($i.nome)
                 valor = [string]$k.GetValue($i.nome, '', 'DoNotExpandEnvironmentNames') }
-            Remove-ItemProperty -LiteralPath $i.chave -Name (Nome-Exato $i.nome) -ErrorAction Stop
+            Remove-ItemProperty -LiteralPath $i.chave -Name $i.nome -ErrorAction Stop
             # Sem isto, o Gerenciador de Tarefas continua lembrando do item
-            Remove-ItemProperty -LiteralPath $chavesAprovadas[$i.chave] -Name (Nome-Exato $i.nome)
+            Remove-ItemProperty -LiteralPath $chavesAprovadas[$i.chave] -Name $i.nome
             return $d
         }
         'aprovacao' {
             if ($chavesAprovadas.Values -notcontains $i.chave) { throw 'Chave invalida' }
             $v = (Get-Item $i.chave -ErrorAction Stop).GetValue($i.nome)
             if ($v -isnot [byte[]]) { throw 'O item ja nao existe' }
-            Remove-ItemProperty -LiteralPath $i.chave -Name (Nome-Exato $i.nome) -ErrorAction Stop
+            Remove-ItemProperty -LiteralPath $i.chave -Name $i.nome -ErrorAction Stop
             return @{ tipo = 'aprovacao'; chave = $i.chave; nome = $i.nome; valor = [Convert]::ToBase64String($v) }
         }
         'path' {

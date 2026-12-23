@@ -50,8 +50,8 @@ $raizesAppPaths = @('HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths',
 $chaveFirewall = 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'
 $chavesPath = @{ HKCU = 'HKCU:\Environment'; HKLM = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' }
 
-# Varios comandos entendem * ? [ ] como "qualquer coisa". Um item com esses sinais no nome levaria outros junto.
-function Nome-Exato($nome) { return [Management.Automation.WildcardPattern]::Escape([string]$nome) }
+# Varios comandos entendem * ? [ ] como "qualquer coisa", e um item com esses sinais no nome levaria outros junto.
+# No registro, -LiteralPath ja faz o nome valer ao pe da letra. Escapar o nome ali faz o Windows nao achar o item.
 # A regra do firewall com exatamente este nome. Regras criadas pelo Windows tem o caminho do programa no nome.
 function Achar-Regra($nome) {
     $r = @($(if ([string]$nome -match '[*?\[\]`]') { Get-NetFirewallRule } else { Get-NetFirewallRule -Name $nome -ErrorAction Stop }) | Where-Object { $_.Name -eq $nome })
