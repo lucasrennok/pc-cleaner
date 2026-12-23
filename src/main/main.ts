@@ -1,8 +1,23 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, session, shell, Tray } from 'electron';
+import {
+	app,
+	BrowserWindow,
+	dialog,
+	ipcMain,
+	Menu,
+	nativeImage,
+	nativeTheme,
+	Notification,
+	safeStorage,
+	session,
+	shell,
+	Tray,
+} from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_PADRAO, type Api, type Config, type Destino } from '../compartilhado/tipos.ts';
 import { criarAbridor } from './abrir-site.ts';
+import { criarAparelhos } from './aparelhos.ts';
+import { criarArquivosVigiados } from './arquivos-vigiados.ts';
 import { carregar } from './carga.ts';
 import { arquivoLog, pastaBackups, pastaRelatorios, pastas } from './caminhos.ts';
 import { criarProtegidos } from './cofre-e-termica.ts';
@@ -182,6 +197,26 @@ async function iniciar() {
 		n.on('click', () => (destino === 'versao' ? void abrirVersaoNova() : abrirEm(destino)));
 		n.show();
 	};
+	const escolherArquivo = async (title: string, extensions?: string[]) => {
+		const opcoes = { title, properties: ['openFile' as const], filters: extensions ? [{ name: 'Programas', extensions }] : [] };
+		const { filePaths } = janela ? await dialog.showOpenDialog(janela, opcoes) : await dialog.showOpenDialog(opcoes);
+		return filePaths[0] ?? null;
+	};
+	const vigiados = criarArquivosVigiados({
+		ler: (assinar) => script('vigiados', { assinar }),
+		antivirus: protecao.antivirus,
+		abrirSite,
+		escolherArquivo: () => escolherArquivo('Escolher um arquivo para vigiar'),
+		anotar: (e) => vigia.contar(e),
+		avisar,
+	});
+	const aparelhos = criarAparelhos({
+		roteador: protecao.enderecoDoRoteador,
+		procurar: (entrada) => script('aparelhos', entrada),
+		abrirSite,
+		anotar: (e) => vigia.contar(e),
+		avisar,
+	});
 	const protegidos = criarProtegidos({
 		config: lerConfig,
 		janela: () => janela,
@@ -208,6 +243,7 @@ async function iniciar() {
 		avisar,
 		exclusivo,
 		abrirSite,
+		escolherPrograma: () => escolherArquivo('Escolher o jogo', ['exe']),
 		notificar,
 		anotar: anotarEvento,
 		analises,
@@ -231,6 +267,8 @@ async function iniciar() {
 		analisarPrivacidade: protecao.analisarPrivacidade,
 		procurarVazamentos: protegidos.procurarVazamentos,
 		avisoPlaca: desempenho.avisoPlaca,
+		vigiarArquivos: vigiados.vigiar,
+		vigiarAparelhos: aparelhos.vigiar,
 		anotar: anotarEvento,
 		notificar,
 	});
@@ -340,7 +378,7 @@ async function iniciar() {
 	}
 
 	const api: Api = {
-		...(demonstracao ? criarDemonstracao(avisar) : { ...op, ...protecao.op, ...desempenho.op }),
+		...(demonstracao ? criarDemonstracao(avisar) : { ...op, ...protecao.op, ...desempenho.op, ...vigiados.op, ...aparelhos.op }),
 		...protegidos.op,
 		destino: async () => {
 			const d = destinoPendente;

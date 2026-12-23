@@ -24,6 +24,14 @@ const TAREFAS: Record<TarefaVigia, [string, string]> = {
 		'Espiões e controle remoto',
 		'Programa que usa a câmera ou o microfone pela primeira vez, controle remoto, mineração e o que se prende ao teclado.',
 	],
+	integridade: [
+		'Arquivos do sistema',
+		'Uma vez por dia, compara com a última verificação da aba Integridade. Começa depois da sua primeira verificação lá.',
+	],
+	aparelhos: [
+		'Aparelhos novos na rede',
+		'Avisa quando aparece alguém que nunca tinha entrado. Começa depois da sua primeira procura, na aba Rede.',
+	],
 	vazamentos: [
 		'Vazamentos de dados',
 		'Uma vez por semana, confere os e-mails da aba Senhas. As senhas só são conferidas se estiverem abertas.',

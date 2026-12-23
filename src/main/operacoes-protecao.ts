@@ -442,6 +442,13 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		return detectarAtaque(lista((await script<RedeBruta>('rede')).conexoes), trafego);
 	}
 
+	const enderecoDoRoteador = async () => {
+		if (!roteador || Date.now() - roteador.quando > 10 * 60_000)
+			roteador = { ip: (await script<RedeBruta>('rede')).roteador, quando: Date.now() };
+		return roteador.ip;
+	};
+	const antivirus = async () => lista((await script<AmeacasBrutas>('ameacas', { arquivos: [noSistema('notepad.exe')] })).antivirus);
+
 	async function analisarRede(): Promise<AnaliseRede> {
 		ctx.avisar('Medindo a conexão');
 		const [d, trafego] = await Promise.all([script<RedeBruta>('rede'), medirTrafego()]);
@@ -877,7 +884,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		},
 	} satisfies Partial<Api>;
 
-	return { op, avaliarArquivos, procurarAtaque, bloquearIp, liberarTemporarios, analisarPrivacidade };
+	return { op, avaliarArquivos, procurarAtaque, bloquearIp, liberarTemporarios, analisarPrivacidade, enderecoDoRoteador, antivirus };
 }
 
 export type Protecao = ReturnType<typeof criarProtecao>;
