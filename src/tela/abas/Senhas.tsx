@@ -5,6 +5,7 @@ import type { CopiaAutomatica, OpcoesSenha, ResultadoCopia, ResultadoImportacao,
 import { api } from '../api.ts';
 import { Busca, Cabecalho, Dialogo, Etiqueta, Janela, useOrdem } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
+import { Codigos } from './Codigos.tsx';
 import { Vazamentos } from './Vazamentos.tsx';
 import { CampoSenha, CofresAntigos, PortaSenha, TrocarSenhaMestra } from '../SenhaMestra.tsx';
 
@@ -120,7 +121,7 @@ function Conta({ s, aoEditar, aoExcluir }: { s: Senha; aoEditar(): void; aoExclu
 			</div>
 			{!!s.vazada && <Etiqueta tom="perigo">Vazada, troque</Etiqueta>}
 			{s.repetida > 0 && <Etiqueta tom="atencao">Repetida</Etiqueta>}
-			{s.fraca && <Etiqueta tom="perigo">Fraca</Etiqueta>}
+			{s.fraca && <Etiqueta tom="atencao">Fraca</Etiqueta>}
 			<span className="senha">{vista ?? '••••••••••'}</span>
 			<button
 				className="icone"
@@ -453,7 +454,7 @@ function Lista() {
 
 export function Senhas() {
 	const { cofre, mudarCofre } = useLoja();
-	const [vendo, setVendo] = useState<'contas' | 'vazamentos'>('contas');
+	const [vendo, setVendo] = useState<'contas' | 'codigos' | 'vazamentos'>('contas');
 	return (
 		<>
 			<Cabecalho titulo="Senhas" texto="Guardadas só neste PC e criptografadas. Nenhuma senha sai daqui.">
@@ -468,11 +469,19 @@ export function Senhas() {
 				<button className="botao" aria-pressed={vendo === 'contas'} onClick={() => setVendo('contas')}>
 					Contas
 				</button>
+				<button className="botao" aria-pressed={vendo === 'codigos'} onClick={() => setVendo('codigos')}>
+					Códigos de recuperação
+				</button>
 				<button className="botao" aria-pressed={vendo === 'vazamentos'} onClick={() => setVendo('vazamentos')}>
 					Vazamentos
 				</button>
 			</div>
 			{vendo === 'vazamentos' && <Vazamentos />}
+			{vendo === 'codigos' && (
+				<PortaSenha foco texto="Digite a senha mestra para ver os seus códigos.">
+					<Codigos />
+				</PortaSenha>
+			)}
 			{vendo === 'contas' && (
 				<PortaSenha foco texto="Digite a senha mestra para ver as suas contas.">
 					<Lista />

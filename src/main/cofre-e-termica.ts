@@ -175,6 +175,14 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 		copiarSenha: async (id: string) => copiar(cofre.ver(String(id))),
 		salvarSenha: async (s: SenhaNova) => cofre.salvar(s),
 		excluirSenha: async (id: string) => cofre.excluir(String(id)),
+		verCodigos: async (id: string) => cofre.codigos(String(id)),
+		salvarCodigos: async (id: string, texto: string) => cofre.salvarCodigos(String(id), String(texto)),
+		riscarCodigo: async (id: string, posicao: number, usado: boolean) => cofre.riscarCodigo(String(id), Number(posicao), usado === true),
+		copiarCodigo: async (id: string, posicao: number) => {
+			const c = cofre.codigos(String(id))[Number(posicao)];
+			if (!c) throw new Esperado('Esse código não está mais aqui');
+			await copiar(c.codigo);
+		},
 		gerarSenha: async (o: OpcoesSenha) => gerarSenha(o),
 		salvarCopiaCofre: async () => {
 			cofre.exigir();
