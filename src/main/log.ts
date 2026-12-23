@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { semDisfarce } from '../compartilhado/formato.ts';
 import { arquivoErros, arquivoLog } from './caminhos.ts';
 import { explicar } from './erros-conhecidos.ts';
 
@@ -22,7 +23,10 @@ function acrescentar(arquivo: string, linha: string) {
 		// Sem onde registrar: não derruba o app por causa do log.
 	}
 }
-const escrever = (nivel: string, mensagem: string) => acrescentar(arquivoLog(), `${new Date().toISOString()} [${nivel}] ${mensagem}\r\n`);
+/** Quem escolhe o nome de um arquivo não pode escrever uma linha falsa no registro. */
+const umaEntrada = (t: string) => semDisfarce(t).replace(/\r?\n|\r/g, '\r\n    ');
+const escrever = (nivel: string, mensagem: string) =>
+	acrescentar(arquivoLog(), `${new Date().toISOString()} [${nivel}] ${umaEntrada(mensagem)}\r\n`);
 
 /** A mensagem com a causa escondida atrás dela, que é onde costuma estar o motivo de verdade. */
 export function bruto(erro: unknown): string {

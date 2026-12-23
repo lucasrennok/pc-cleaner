@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { connect, isIPv4 } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { semDisfarce } from '../compartilhado/formato.ts';
 import type { Aparelho, AnaliseAparelhos, Api, NovoEvento } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
 import { guardadoCifrado, objeto } from './guardar.ts';
@@ -249,7 +250,7 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 			const l: Lembrado = {
 				mac,
 				ip,
-				nome: nome || antes?.nome || '',
+				nome: semDisfarce(texto(nome)) || antes?.nome || '',
 				apelido: antes?.apelido ?? '',
 				// O roteador, este PC e quem já estava na primeira vez não são novidade.
 				situacao: antes?.situacao ?? (papel !== 'aparelho' ? 'conhecido' : 'novo'),
@@ -257,7 +258,12 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 				ultima: agora(),
 			};
 			m.aparelhos[chave] = l;
-			const a = por(chave, l, { papel, agora: true, modelo: u?.modelo ?? '', ...(u?.fabricante ? { fabricante: u.fabricante } : {}) });
+			const a = por(chave, l, {
+				papel,
+				agora: true,
+				modelo: semDisfarce(texto(u?.modelo)),
+				...(u?.fabricante ? { fabricante: semDisfarce(texto(u.fabricante)) } : {}),
+			});
 			if (!antes && !primeiraVez && papel === 'aparelho') novos.push(a);
 		}
 		for (const [chave, l] of Object.entries(m.aparelhos)) {

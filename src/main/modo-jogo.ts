@@ -1,7 +1,7 @@
 import type { AcaoPrograma, Config, EstadoJogo, NovoEvento, Jogo, ProgramaPesado } from '../compartilhado/tipos.ts';
 import { DEFINICOES, definicao, existe, estaPronto, inverso, operacoes, opValida, type EstadoWindows, type Op } from './ajustes.ts';
 import { guardado, objeto, textos } from './guardar.ts';
-import { ehJogo, nomeDoJogo, podeSerJogo } from './jogos.ts';
+import { ehJogo, motivoIntocavel, nomeDoJogo, podeSerJogo } from './jogos.ts';
 import { registrarErro, textoDoErro } from './log.ts';
 
 // Poupa recursos durante um jogo e devolve tudo depois. O que foi mudado é gravado antes, para voltar
@@ -171,7 +171,10 @@ export function criarModoJogo(f: FerramentasJogo) {
 				escolhidos.push({ nome: d.nome, ops });
 			}
 			// Nunca fecha o próprio jogo, mesmo que alguém o tenha posto na lista.
-			const regras = prefs.programas.filter((p) => p.caminho.toLowerCase() !== nova.jogo?.caminho.toLowerCase());
+			// O arquivo de preferências pode ter sido mudado por fora, então o essencial é conferido de novo.
+			const regras = prefs.programas.filter(
+				(p) => p.caminho.toLowerCase() !== nova.jogo?.caminho.toLowerCase() && !motivoIntocavel(p.caminho),
+			);
 			const fechar = regras.filter((p) => p.acao === 'fechar');
 			const baixar = regras.filter((p) => p.acao === 'prioridade').map((p) => p.caminho);
 			nova.baixados = baixar;

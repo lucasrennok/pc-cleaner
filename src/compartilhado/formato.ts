@@ -17,3 +17,10 @@ export function diaDe(d: Date): string {
 	const n = (v: number) => String(v).padStart(2, '0');
 	return `${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())}`;
 }
+
+/** Letras invisíveis que mudam a ordem do texto. Com elas, "fotogpj.exe" aparece como "fotoexe.jpg". */
+export const DISFARCE = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+// eslint-disable-next-line no-control-regex
+const CONTROLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
+/** O texto como ele é de verdade, com um sinal no lugar de cada letra invisível. */
+export const semDisfarce = (t: string) => t.replace(DISFARCE, '\u25a1').replace(CONTROLE, '\u25a1');

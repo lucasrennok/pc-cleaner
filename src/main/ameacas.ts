@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { semDisfarce } from '../compartilhado/formato.ts';
 import type { Ameaca, ItemSeguranca } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
 
@@ -44,6 +45,7 @@ export function avaliarArquivo(a: ArquivoBruto): Pick<Ameaca, 'nivel' | 'motivos
 	sinal(a.assinatura === 'HashMismatch', 5, 'Foi alterado depois de assinado pelo fabricante');
 	sinal(a.assinatura === 'NotTrusted', 3, 'A assinatura digital não é confiável');
 	sinal(DO_WINDOWS.test(nome) && !dentro(a.caminho, pastas.windows), 5, 'Usa o nome de um programa do Windows fora da pasta dele');
+	sinal(semDisfarce(nome) !== nome, 5, 'Tem letras invisíveis no nome, que servem para esconder o que ele é');
 	sinal(EXTENSAO_DUPLA.test(nome), 5, 'É um programa disfarçado de documento, foto ou vídeo');
 	sinal(semAssinatura && a.onde.includes('driver'), 5, 'Driver sem assinatura válida, com acesso total ao sistema');
 	if (semAssinatura) {

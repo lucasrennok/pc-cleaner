@@ -6,7 +6,9 @@ import { registrarErro } from './log.ts';
 /** Grava em um arquivo ao lado e troca no fim, para uma queda de energia nunca deixar o arquivo pela metade. */
 export function gravarInteiro(arquivo: string, texto: string) {
 	const novo = `${arquivo}.novo`;
-	const d = fs.openSync(novo, 'w');
+	// Sem isto, um atalho posto aqui antes levaria a gravação para outro arquivo.
+	fs.rmSync(novo, { force: true });
+	const d = fs.openSync(novo, 'wx');
 	try {
 		fs.writeFileSync(d, texto);
 		fs.fsyncSync(d);
