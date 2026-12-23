@@ -18,6 +18,8 @@
 | Apagar algo importante                                                   | Uma barreira única de caminhos vale para qualquer operação. Links não são seguidos, e a barreira vale também para o lugar aonde um atalho de pasta leva                                                 | `protecao.ts`                                         |
 | Atualização trocada no caminho                                           | O catálogo do winget precisa ser o da Microsoft, e o arquivo só instala se o código dele bater com o publicado                                                                                          | `atualizacoes.ts`, `fila-atualizacao.ts`              |
 | Vírus no lugar de um arquivo já aceito                                   | O falso positivo vale para o código SHA-256 e para os sinais vistos                                                                                                                                     | `excecoes.ts`                                         |
+| Vírus se pondo na lista de falsos positivos, de conhecidos ou do USB     | Cada item leva um selo, com chave cifrada pela conta do Windows, ou a lista toda é cifrada. O que não passou pelo app não vale e vira aviso                                                             | `confianca.ts`, `guardar.ts`, `usb.ts`                |
+| Pendrive desconhecido                                                    | Fica desligado no Windows até você permitir. O disco do sistema nunca é travado                                                                                                                         | `usb.ts`, `usb-travar.ps1`                            |
 | Biblioteca falsa do Control Center                                       | Só carrega da pasta que exige administrador e com assinatura válida                                                                                                                                     | `sensores.ps1`                                        |
 | Versão falsa do app                                                      | Só avisa e abre a página do repositório, com o endereço montado pelo app. Não baixa nem instala nada                                                                                                    | `versao.ts`                                           |
 | Alguém com o arquivo de senhas                                           | AES-256-GCM com chave aleatória, protegida por scrypt com 128 MB por tentativa                                                                                                                          | `cofre.ts`                                            |
@@ -45,20 +47,23 @@
 
 - **Um vírus que já roda na sua conta.** Ele pode ver o que você digita e trocar arquivos da sua pasta. Com o app como administrador, isso é mais grave: abra assim só quando precisar.
 - **Uma corrida ganha por muito pouco.** Ao limpar como administrador, o app confere a pasta antes de cada arquivo. Um vírus que troque a pasta exatamente entre a conferência e a ação ainda poderia desviar um arquivo. Para limpar só as suas pastas, abra sem administrador.
-- **Um vírus mudando as suas escolhas.** Ele pode editar a lista de falsos positivos ou as configurações, porque elas são da sua conta. Confira a lista na aba Ameaças de vez em quando.
+- **Um vírus mudando as suas escolhas.** Ele pode editar as configurações, porque elas são da sua conta. As listas de confiança são protegidas, mas um vírus feito contra este app poderia pedir ao Windows a chave delas, já que roda na mesma conta. Confira a lista na aba Ameaças de vez em quando.
+- **Um teclado falso.** Ele digita em segundos, antes de qualquer aviso. Não ligue o que você achou.
+- **O disco roubado.** O app não faz BitLocker. As senhas continuam cifradas, mas os outros arquivos não.
 - **Antivírus.** O PC Cleaner procura sinais e avisa. Quem bloqueia vírus na hora é o antivírus, então mantenha um ligado.
 - **DDoS grande.** Ele lota a internet antes de chegar ao PC.
 - **Instalador sem assinatura.** O certificado é pago. Em troca, dá para conferir a origem com `gh attestation verify`.
 
 ## Teste de invasão
 
-`npm run test:invasores` e `testes/telas/invasor.test.ts` repetem cada ataque a cada mudança. Quatro invasores inventados:
+`npm run test:invasores` e `testes/telas/invasor.test.ts` repetem cada ataque a cada mudança. Cinco invasores inventados:
 
 | Invasor                  | O que ele tem                                     | O que tenta                                                         |
 | ------------------------ | ------------------------------------------------- | ------------------------------------------------------------------- |
 | Vírus sem permissão      | Roda na sua conta                                 | Virar administrador usando o app                                    |
 | Vizinho ou site invadido | Escolhe o que chega pela rede                     | Nomes e respostas com código, gigantes ou malformadas               |
 | Quem tomou a tela        | A janela do app                                   | Rodar código, sair do sandbox e mandar lixo para todas as operações |
+| Quem mexe nas listas     | Uma extensão, um pendrive ou os arquivos do app   | Nomes que enganam, forjar confiança e trocar a chave das listas     |
 | Ladrão de senhas         | O arquivo do cofre, uma cópia ou um CSV preparado | Abrir, adulterar, adivinhar e trocar as senhas                      |
 
 ## Analisadores

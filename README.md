@@ -14,12 +14,15 @@ App de Windows para o dia a dia: mostra o que ocupa espaço, limpa com backup, l
 
 ![Aba Segurança com controle remoto, câmera e microfone](recursos/tela-seguranca.png)
 
+![Aba USB com um pendrive novo travado](recursos/tela-usb.png)
+
 ![Aba Rede com a medida da conexão](recursos/tela-rede.png)
 
 As imagens usam dados inventados.
 
 ## O que faz
 
+- **Painel:** o que fazer agora, em até três passos, e o espaço dos discos. Começa no modo simples, só com as abas do dia a dia. **Ctrl K** acha qualquer aba, e **O que é isso?** explica a que está aberta.
 - **Limpeza:** temporários, caches do Windows, navegadores, ferramentas de programação e aplicativos, possíveis restos de programas e pastas vazias. Docker, WSL, máquinas virtuais e pacotes grandes do Python aparecem com o tamanho e o caminho para apagar no próprio programa.
 - **Programas:** tamanho e último uso de cada um, com o desinstalador ao lado.
 - **Inicialização:** ativa, desativa ou remove o que abre com o Windows, e acha as sobras dos programas que já saíram.
@@ -30,9 +33,11 @@ As imagens usam dados inventados.
 - **Temperaturas:** gráfico, mínima, média e máxima, ventoinha, limite de temperatura e teste de estresse.
 - **Dados do PC:** peças, fabricantes e versões, sem números de série, e os problemas conhecidos dessas peças, com fonte e solução.
 - **Integridade:** compara os arquivos do Windows e os drivers com a última vez, confere a assinatura da Microsoft e avisa se algum mudar sem explicação.
-- **Senhas:** gerenciador criptografado, só neste PC. Importa do navegador ou de uma cópia sem duplicar nem trocar as suas, e confere vazamentos.
+- **Senhas:** gerenciador criptografado, só neste PC. Importa do navegador ou de uma cópia sem duplicar nem trocar as suas, confere vazamentos e guarda códigos de recuperação, para riscar os usados.
 - **Segurança:** controle remoto, programas de vigilância, mineração, procura por keylogger com um teste prático, quem usou a câmera e o microfone, e as defesas do Windows. Diz o que é conhecido e o que é suspeita. Só lê.
 - **Ameaças:** procura sinais de vírus e rootkits, isola arquivos, aceita falsos positivos, pede uma verificação ao antivírus instalado e consulta o VirusTotal pelo código do arquivo.
+- **Navegadores:** as extensões do Chrome, Edge, Brave, Vivaldi, Opera, Opera GX e Firefox, o que cada uma consegue ver e as que não vieram da loja.
+- **USB e pendrives:** o que já foi ligado, com o nome que você der. Pendrive novo avisa e, com o app como administrador, fica travado até você desbloquear.
 - **Firewall:** regras de cada programa, para limitar à rede privada, liberar na pública ou excluir com backup, endereços bloqueados e quem o Windows barrou.
 - **Rede:** estabilidade da internet, quem está usando, quais aparelhos estão na sua rede, com apelido e aviso de quem é novo, cortar e devolver a internet de um programa, sinais de ataque, bloqueio de endereços e blindagem.
 - **Atualizações:** Windows Update, programas pelo winget, em uma fila que não trava o app, e versões que perderam o suporte.
@@ -93,7 +98,7 @@ Abra <http://localhost:6080/vnc_lite.html>. Só o seu PC consegue acessar.
 | `npm run test:scripts`   | Scripts do PowerShell em um Windows de mentira. Precisa do `pwsh` |
 | `npm run test:caos`      | Sorteia falhas, como disco cheio e PC desligando no meio          |
 | `npm run test:telas`     | Usa o app na demonstração, como uma pessoa usaria                 |
-| `npm run test:pessoas`   | Oito perfis de pessoa usam o app ao acaso, e as tarefas comuns    |
+| `npm run test:pessoas`   | Nove perfis de pessoa usam o app ao acaso, e as tarefas comuns    |
 | `npm run test:invasores` | Repete os ataques do teste de invasão                             |
 | `npm run test:mutacao`   | Estraga o código de propósito e vê se os testes percebem          |
 | `npm run instalador`     | Gera o `.exe` na pasta `instalador`                               |
