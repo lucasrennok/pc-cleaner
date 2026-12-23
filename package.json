@@ -1,6 +1,6 @@
 {
 	"name": "pc-cleaner",
-	"version": "0.7.0",
+	"version": "0.8.0",
 	"private": true,
 	"description": "App de Windows para limpar com backup, liberar recursos para jogos, acompanhar temperaturas, guardar senhas e cuidar da segurança.",
 	"author": "lucasrennok",
