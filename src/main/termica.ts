@@ -85,7 +85,7 @@ const PROGRAMA_DA_MARCA: [RegExp, string][] = [
 	[/asus/i, 'Armoury Crate ou o MyASUS'],
 	[/dell|alienware/i, 'Alienware Command Center'],
 	[/lenovo/i, 'Lenovo Vantage'],
-	[/^hp|hewlett/i, 'OMEN Gaming Hub'],
+	[/^(hp|hewlett)/i, 'OMEN Gaming Hub'],
 	[/acer/i, 'NitroSense ou o PredatorSense'],
 	[/msi|micro-star/i, 'MSI Center'],
 	[/gigabyte/i, 'Control Center'],

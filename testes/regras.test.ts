@@ -117,7 +117,7 @@ test('relatório escapa nomes vindos do PC', () => {
 			},
 		],
 	});
-	assert.doesNotMatch(html, /<script>/);
+	assert.doesNotMatch(html, /<script/i);
 });
 
 test('desfaz o formato de lista do PowerShell 5.1', () => {

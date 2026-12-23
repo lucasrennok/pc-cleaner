@@ -66,10 +66,8 @@ const SISTEMA: [RegExp, string][] = [
 		'Faz parte do funcionamento de uma peça do PC',
 	],
 	[/kaspersky|avast|\bavg\b|bitdefender|\beset\b|norton|mcafee|malwarebytes|antivirus|antivírus/i, 'É o seu antivírus'],
-	[
-		/^microsoft edge|update for|health tools|integridade do pc|windows software development kit|windows sdk|subsystem for linux/i,
-		'Componente do Windows',
-	],
+	[/^microsoft edge/i, 'Componente do Windows'],
+	[/update for|health tools|integridade do pc|windows software development kit|windows sdk|subsystem for linux/i, 'Componente do Windows'],
 	[
 		/^(microsoft\.(desktopappinstaller|windowsstore|storepurchaseapp|vclibs|ui\.xaml|net\.|winappruntime|languageexperience|gamingservices|xboxidentityprovider|heif|hevc|vp9|webp|webmedia|mpeg2|secHealth))|winappruntime|winget/i,
 		'Componente do Windows',
