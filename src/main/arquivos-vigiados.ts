@@ -577,7 +577,7 @@ export function criarArquivosVigiados(f: FerramentasVigiados) {
 					f.anotar({
 						tipo: 'integridade',
 						gravidade: i.nivel === 'perigo' ? 'perigo' : 'atencao',
-						titulo: `Arquivo que não deveria mudar: ${i.nome}`,
+						titulo: `${i.estado === 'assinatura' ? 'Arquivo do sistema sem assinatura válida' : 'Arquivo que não deveria mudar'}: ${i.nome}`,
 						detalhe: i.texto,
 						alvo: i.nome,
 					});
