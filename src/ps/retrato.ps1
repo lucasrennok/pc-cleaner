@@ -1,11 +1,21 @@
 # Retrato leve do que esta instalado e do que abre sozinho, para a vigia comparar com o anterior.
 param([string]$Entrada, [string]$Saida)
 . "$PSScriptRoot\comum.ps1"
+$lidos = @(foreach ($r in $raizesUninstall) { Get-ChildItem $r | ForEach-Object { $n = [string]$_.GetValue('DisplayName'); if ($n) { [pscustomobject]@{ nome = $n; data = [string]$_.GetValue('InstallDate') } } } })
+# Sem administrador, o Windows esconde o caminho de alguns servicos dele. O registro mostra para todos.
+function Servico-Do-Windows($s) {
+    $c = [string]$s.PathName
+    if (-not $c) { $c = [string](Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$($s.Name)").ImagePath }
+    if (-not $c) { return $true }
+    if ($c -match '\\\.\.\\') { return $false }
+    return $c -match ('^"?(\\\?\?\\)?(' + [regex]::Escape($env:SystemRoot) + '|%SystemRoot%|\\SystemRoot|system32)\\')
+}
 Gravar-Saida $Saida ([pscustomobject]@{
-    programas = @(foreach ($r in $raizesUninstall) { Get-ChildItem $r | ForEach-Object { $_.GetValue('DisplayName') } | Where-Object { $_ } } ) | Select-Object -Unique
+    programas = @($lidos | ForEach-Object { $_.nome } | Select-Object -Unique)
+    datas = @($lidos | Where-Object { $_.data -match '^\d{8}$' })
     inicializacao = @(foreach ($c in $chavesRun) { $k = Get-Item $c; if ($k) { $k.GetValueNames() | Where-Object { $_ } } }) +
         @(foreach ($p in [Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('CommonStartup')) { Get-ChildItem -LiteralPath $p -File | Where-Object { $_.Name -ne 'desktop.ini' } | ForEach-Object { $_.Name } })
-    servicos = @(Get-CimInstance Win32_Service | Where-Object { $_.PathName -notmatch '\\Windows\\' } | ForEach-Object { [string]$_.DisplayName })
+    servicos = @(Get-CimInstance Win32_Service | Where-Object { -not (Servico-Do-Windows $_) } | ForEach-Object { [string]$_.DisplayName })
     # Defesas do PC: se algo aqui mudar sem voce pedir, e sinal de invasao
     defesas = @(
         foreach ($p in Get-NetFirewallProfile -PolicyStore ActiveStore) { "Firewall $($p.Name): $(if ([string]$p.Enabled -eq 'True') { 'ligado' } else { 'desligado' })" }

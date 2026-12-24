@@ -473,3 +473,50 @@ test('busca: sem nada digitado mostra tudo, e texto enorme não trava', () => {
 	procurarAba('a b '.repeat(20_000), nomes);
 	assert.ok(Date.now() - t < 1500);
 });
+
+// ---------- O que apareceu no uso real ----------
+
+test('navegadores: o Opera GX guarda a lista com outro nome', () => {
+	const gx = [pastas.roaming, 'Opera Software', 'Opera GX Stable', 'Default'];
+	comExtensao(gx, ID, { name: 'Do Opera', version: '1', permissions: ['storage'] });
+	comExtensao(gx, OUTRO, { name: 'Interna', version: '1' }, { location: 5 });
+	const p = path.join(...gx, 'Secure Preferences');
+	const { extensions } = JSON.parse(fs.readFileSync(p, 'utf8')) as { extensions: { settings: Record<string, { path: string }> } };
+	// O caminho também pode vir inteiro.
+	extensions.settings[ID]!.path = path.join(...gx, 'Extensions', ID, '1.2.0_0');
+	fs.writeFileSync(p, JSON.stringify({ extensions: { opsettings: extensions.settings } }));
+	assert.deepEqual(
+		lerNavegadores().itens.map((i) => [i.navegador, i.perfil, i.nome, i.origem, i.ligada]),
+		[['Opera GX', 'Principal', 'Do Opera', 'loja', true]],
+	);
+});
+
+test('navegadores: se a lista não for entendida, os arquivos de cada extensão bastam', () => {
+	const gx = [pastas.roaming, 'Opera Software', 'Opera GX Stable', 'Default'];
+	const loja = 'https://clients2.google.com/service/update2/crx';
+	escrever(JSON.stringify({ name: 'Da loja', version: '1', update_url: loja }), ...gx, 'Extensions', ID, '1.0_0', 'manifest.json');
+	escrever(JSON.stringify({ name: 'Sem loja', version: '1' }), ...gx, 'Extensions', OUTRO, '1.0_0', 'manifest.json');
+	escrever('{"extensions":{"outronome":{}}}', ...gx, 'Secure Preferences');
+	assert.deepEqual(
+		lerNavegadores().itens.map((i) => [i.nome, i.origem]),
+		[
+			['Sem loja', 'outra'],
+			['Da loja', 'loja'],
+		],
+	);
+});
+
+test('navegadores: aprender a ler mais um navegador não vira um aviso por extensão antiga', () => {
+	const chrome = [pastas.local, 'Google', 'Chrome', 'User Data', 'Default'];
+	const gx = [pastas.roaming, 'Opera Software', 'Opera GX Stable', 'Default'];
+	comExtensao(chrome, ID, { name: 'Antiga', version: '1' });
+	// Como a 0.8.0 deixou: só o Chrome anotado.
+	fs.writeFileSync(path.join(pastas.dados, 'extensoes-do-navegador.json'), JSON.stringify([`Google Chrome:Principal:${ID}`]));
+	comExtensao(gx, ID, { name: 'Do Opera', version: '1' });
+	assert.deepEqual(extensoesNovas(), []);
+	comExtensao(gx, OUTRO, { name: 'Nova', version: '1' });
+	assert.deepEqual(
+		extensoesNovas().map((e) => e.nome),
+		['Nova'],
+	);
+});

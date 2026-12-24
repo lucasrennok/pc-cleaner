@@ -31,7 +31,7 @@ test('cada script de leitura responde no formato que o app espera', opcoes, asyn
 		rede: ['cortes', 'roteador', 'adaptador', 'dns', 'blindado', 'conexoes'],
 		'firewall-ler': ['regras', 'perfis', 'outros'],
 		seguranca: ['windows', 'firewallDesligado', 'hosts', 'portas'],
-		retrato: ['programas', 'inicializacao', 'servicos', 'tarefas', 'defesas', 'portas'],
+		retrato: ['programas', 'inicializacao', 'servicos', 'tarefas', 'defesas', 'portas', 'datas'],
 		hardware: ['pc', 'placaMae', 'bios', 'windows', 'processadores', 'pentes', 'videos', 'telas', 'discos'],
 		drivers: ['drivers', 'problemas', 'novos', 'reclamacoes', 'falhas'],
 		privacidade: [
@@ -63,7 +63,8 @@ test('cada script de leitura responde no formato que o app espera', opcoes, asyn
 		await t.test(nome, async () => assert.ok(Array.isArray([await script(nome)].flat())));
 	assert.ok((await processosAbertos()).has('explorer.exe') || (await processosAbertos()).size > 5);
 	assert.ok(montarFicha(await script<HardwareBruto>('hardware')).grupos.length >= 3);
-	const { defesas } = await script<{ defesas: string[] }>('retrato');
+	const { defesas, servicos } = await script<{ defesas: string[]; servicos: string[] }>('retrato');
+	assert.ok(!servicos.some((s) => /^(LSM|NetSetupSvc)$/.test(s)), servicos.join('\n'));
 	assert.ok(
 		defesas.some((d) => /^Firewall .+: (ligado|desligado)$/.test(d)) && defesas.some((d) => d.startsWith('Proxy: ')),
 		defesas.join('\n'),

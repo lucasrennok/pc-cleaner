@@ -132,6 +132,7 @@ O app não lê histórico, senhas nem favoritos. Com a Vigia ligada, avisa quand
 | ---------------- | ----------------- | -------------------------------------------- |
 | Pendrive novo    | Avisa             | Avisa e trava até você clicar em Desbloquear |
 | Teclado ou mouse | Avisa             | Avisa. Nunca trava                           |
+| Celular          | Avisa             | Avisa. Nunca trava                           |
 | Já confiável     | Nada              | Nada                                         |
 
 - O aviso e a trava precisam da Vigia ligada. O que já estava ligado na primeira vez conta como seu.
@@ -216,7 +217,7 @@ Quem a Vigia ou você barrar aparece na aba Firewall. **Liberar** solta. **Foi e
 
 - Firewall ou antivírus desligado, DNS fixo trocado, arquivo hosts ou proxy mudado e administrador novo.
 - Programa que passa a aceitar conexões de fora.
-- Programa, serviço ou tarefa nova, e o que passa a abrir com o Windows.
+- Programa, serviço ou tarefa nova, e o que passa a abrir com o Windows. Um programa antigo que some e volta em uma atualização não conta como novo.
 - Programa baixado com sinais suspeitos.
 - Controle remoto, mineração, filtro de teclado novo, e programa que usa a câmera ou o microfone pela primeira vez.
 - E-mail em vazamento novo, uma vez por semana.

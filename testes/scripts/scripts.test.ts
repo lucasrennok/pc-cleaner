@@ -870,3 +870,28 @@ test('devolver: recria a chave que sumiu, sem apagar a que ainda existe', pular,
 	assert.deepEqual(Object.keys(existe.w.registro[RUN]!).sort(), ['Jogo [beta]', 'Steam']);
 	assert.deepEqual(Object.keys(existe.w.registro[APROVADOS]!).sort(), ['Jogo [beta]', 'Steam']);
 });
+
+test('retrato: serviço do Windows sem caminho não aparece, e um escondido em outra pasta Windows aparece', pular, () => {
+	const servicos = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services';
+	const { r } = rodar<{ servicos: string[]; programas: string[]; datas: unknown }>('retrato', null, {
+		registro: {
+			[`${servicos}\\LSM`]: { ImagePath: '%SystemRoot%\\System32\\svchost.exe -k DcomLaunch' },
+			[`${servicos}\\Estranho`]: { ImagePath: 'C:\\Temp\\x.exe' },
+			'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\a': { DisplayName: 'Com data', InstallDate: '20261223' },
+			'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\b': { DisplayName: 'Sem data' },
+		},
+		cim: {
+			Win32_Service: [
+				{ Name: 'LSM', DisplayName: 'LSM' },
+				{ Name: 'Estranho', DisplayName: 'Estranho' },
+				{ Name: 'a', DisplayName: 'Do Windows', PathName: '\\SystemRoot\\System32\\a.exe' },
+				{ Name: 'b', DisplayName: 'Escondido', PathName: '"C:\\ProgramData\\Outro\\Windows\\b.exe"' },
+				{ Name: 'c', DisplayName: 'Volta', PathName: '\\SystemRoot\\..\\Temp\\c.exe' },
+				{ Name: 'd', DisplayName: 'Sem nada' },
+			],
+		},
+	});
+	assert.deepEqual(r.servicos, ['Estranho', 'Escondido', 'Volta']);
+	assert.deepEqual([...r.programas].sort(), ['Com data', 'Sem data']);
+	assert.deepEqual([r.datas].flat(), [{ nome: 'Com data', data: '20261223' }]);
+});

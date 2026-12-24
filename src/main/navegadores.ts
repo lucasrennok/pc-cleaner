@@ -140,18 +140,50 @@ function origemDe(local: number, daLoja: boolean, endereco: string): ExtensaoNav
 	return daLoja || LOJAS.some(([re]) => re.test(endereco)) ? 'loja' : 'outra';
 }
 
+const dentroDe = (base: string, caminho: string) =>
+	caminho.toLowerCase().startsWith(`${base.toLowerCase()}${path.sep}`) && !/(^|[\\/])\.\.([\\/]|$)/.test(caminho);
+
+const montar = (
+	n: Navegador,
+	perfil: string,
+	id: string,
+	dela: string,
+	m: Record<string, unknown>,
+	origem: ExtensaoNavegador['origem'],
+	ligada: boolean,
+	concedidas: string[],
+): ExtensaoNavegador => ({
+	id: `${n.nome}:${perfil}:${id}`,
+	codigo: id,
+	navegador: n.nome,
+	perfil,
+	nome: traduzir(m.name, dela, m) || id,
+	descricao: traduzir(m.description, dela, m),
+	versao: texto(m.version, 40),
+	ligada,
+	origem,
+	endereco: `${n.endereco}/?id=${id}`,
+	caminho: dela,
+	...avaliarExtensao({ manifesto: m, concedidas, origem }),
+});
+
 function lerPerfil(n: Navegador, pasta: string, perfil: string): ExtensaoNavegador[] {
 	const saida: ExtensaoNavegador[] = [];
 	const vistas = new Set<string>();
+	const citadas = new Set<string>();
 	for (const arquivo of ['Secure Preferences', 'Preferences']) {
-		const lista = objeto(objeto(lerJson(path.join(pasta, arquivo), 60 * MB)?.extensions).settings);
+		const extensoes = objeto(lerJson(path.join(pasta, arquivo), 60 * MB)?.extensions);
+		// O Opera guarda a mesma lista com outro nome.
+		const lista = { ...objeto(extensoes.settings), ...objeto(extensoes.opsettings) };
 		for (const [id, bruto] of Object.entries(lista)) {
-			if (!ID.test(id) || vistas.has(id)) continue;
+			if (!ID.test(id)) continue;
+			citadas.add(id);
+			if (vistas.has(id)) continue;
 			const e = objeto(bruto);
 			const onde = typeof e.path === 'string' ? e.path : '';
 			const base = path.join(pasta, 'Extensions', id);
 			// O caminho vem do arquivo, então só vale o que fica dentro da pasta dela, a não ser que seja mesmo de fora.
-			const deFora = path.win32.isAbsolute(onde) || path.isAbsolute(onde);
+			const deFora = (path.win32.isAbsolute(onde) || path.isAbsolute(onde)) && !dentroDe(base, onde);
 			let dela = onde;
 			if (!deFora) {
 				let v: string | undefined;
@@ -171,25 +203,28 @@ function lerPerfil(n: Navegador, pasta: string, perfil: string): ExtensaoNavegad
 			vistas.add(id);
 			const g = objeto(e.granted_permissions);
 			const motivosDesligada = Array.isArray(e.disable_reasons) ? e.disable_reasons.length : Number(e.disable_reasons) || 0;
-			saida.push({
-				id: `${n.nome}:${perfil}:${id}`,
-				codigo: id,
-				navegador: n.nome,
-				perfil,
-				nome: traduzir(m.name, dela, m) || id,
-				descricao: traduzir(m.description, dela, m),
-				versao: texto(m.version, 40),
-				ligada: e.state !== 0 && motivosDesligada === 0,
-				origem,
-				endereco: `${n.endereco}/?id=${id}`,
-				caminho: dela,
-				...avaliarExtensao({
-					manifesto: m,
-					concedidas: [...textos(g.api), ...textos(g.explicit_host), ...textos(g.scriptable_host)],
-					origem,
-				}),
-			});
+			const concedidas = [...textos(g.api), ...textos(g.explicit_host), ...textos(g.scriptable_host)];
+			saida.push(montar(n, perfil, id, dela, m, origem, e.state !== 0 && motivosDesligada === 0, concedidas));
 		}
+	}
+	// Se um dia o navegador mudar o jeito de anotar, os arquivos de cada extensão continuam aqui.
+	let nomes: string[] = [];
+	try {
+		nomes = fs.readdirSync(path.join(pasta, 'Extensions')).filter((id) => ID.test(id) && !citadas.has(id));
+	} catch {
+		// Perfil sem extensões.
+	}
+	for (const id of nomes.slice(0, 1000)) {
+		const base = path.join(pasta, 'Extensions', id);
+		let v: string | undefined;
+		try {
+			v = versaoMaior(base);
+		} catch {
+			// Não é uma pasta.
+		}
+		const m = v && lerJson(path.join(base, v, 'manifest.json'));
+		if (!v || !m || 'theme' in m) continue;
+		saida.push(montar(n, perfil, id, path.join(base, v), m, origemDe(1, false, texto(m.update_url))!, true, []));
 	}
 	return saida;
 }
@@ -259,8 +294,11 @@ export function lerNavegadores(): AnaliseNavegadores {
 const vistas = guardado('extensoes-do-navegador.json', (b) => (Array.isArray(b) ? textos(b) : null));
 /** Para a vigia: o que apareceu desde a última vez. Na primeira, só o que é estranho. */
 export function extensoesNovas(): ExtensaoNavegador[] {
-	const { itens } = lerNavegadores();
-	const antes = vistas.ler();
-	vistas.gravar([...new Set([...(antes ?? []), ...itens.map((i) => i.id)])]);
-	return itens.filter((i) => (antes ? !antes.includes(i.id) : i.nivel === 'perigo'));
+	const { navegadores: lidos, itens } = lerNavegadores();
+	const antes = vistas.ler() ?? [];
+	// Um navegador que o app acabou de aprender a ler também é primeira vez, senão cada extensão antiga viraria um aviso.
+	const marca = (n: string) => `lido:${n}`;
+	const primeira = new Set(lidos.filter((n) => !antes.includes(marca(n)) && !antes.some((a) => a.startsWith(`${n}:`))));
+	vistas.gravar([...new Set([...antes, ...lidos.map(marca), ...itens.map((i) => i.id)])]);
+	return itens.filter((i) => !antes.includes(i.id) && (!primeira.has(i.navegador) || i.nivel === 'perigo'));
 }
