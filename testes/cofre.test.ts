@@ -134,6 +134,7 @@ test('uma cópia volta em outro PC, e um arquivo qualquer é recusado', async ()
 	const copia = path.join(pc.raiz, 'copia.cofre');
 	c.salvarCopia(copia);
 	fs.rmSync(arquivo());
+	fs.rmSync(`${arquivo()}.anterior`);
 	const outro = novo();
 	const lixo = path.join(pc.raiz, 'lixo.cofre');
 	fs.writeFileSync(lixo, '{"versao":1}');

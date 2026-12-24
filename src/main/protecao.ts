@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { pastas } from './caminhos.ts';
 
@@ -9,11 +10,46 @@ const normalizar = (p: string) =>
 		.replace(/[\\/]+$/, '')
 		.toLowerCase();
 
+/** Onde o caminho fica de verdade, sem atalhos de pasta (junções e links) nem nomes curtos. Null se não existe. */
+export function lugarReal(caminho: string): string | null {
+	for (const ler of [fs.realpathSync.native, fs.realpathSync]) {
+		try {
+			return ler(caminho);
+		} catch {
+			// Discos virtuais recusam a primeira forma.
+		}
+	}
+	return null;
+}
+/** O mesmo para um item que talvez não exista: segue os atalhos até a última pasta que existe. Não segue o próprio item. */
+export function lugarRealDoItem(caminho: string): string {
+	const partes = [path.basename(caminho)];
+	let pasta = path.dirname(path.resolve(caminho));
+	for (;;) {
+		const real = lugarReal(pasta);
+		if (real) return path.join(real, ...partes);
+		const acima = path.dirname(pasta);
+		if (acima === pasta) return path.resolve(caminho);
+		partes.unshift(path.basename(pasta));
+		pasta = acima;
+	}
+}
+
+const reais = new Map<string, string>();
+function realDaPasta(pasta: string) {
+	const ja = reais.get(pasta);
+	if (ja) return ja;
+	const real = lugarReal(pasta);
+	if (real) reais.set(pasta, real);
+	return real ?? pasta;
+}
 const dentroDe = (caminho: string, pasta: string) => {
 	const c = normalizar(caminho);
 	const p = normalizar(pasta);
 	return c === p || c.startsWith(p + path.sep);
 };
+/** A pasta protegida e, se ela mora em outro lugar por um atalho, o lugar também. */
+const comReais = (lista: string[]) => [...new Set(lista.filter(Boolean).flatMap((p) => [p, realDaPasta(p)]))];
 
 /** Dentro do Windows, só os temporários podem ser mexidos. */
 const liberadosNoWindows = () => [path.join(pastas.windows, 'Temp')];
@@ -34,6 +70,9 @@ const intocaveis = () => [
 	path.join(pastas.local, 'Packages'),
 	path.join(pastas.local, 'Microsoft'),
 	path.join(pastas.roaming, 'Microsoft'),
+	pastas.documentos,
+	pastas.baixados,
+	pastas.mesa,
 ];
 
 const proibidas = () => [
@@ -58,10 +97,14 @@ export function motivoProtegido(caminho: string): string | null {
 	const alvo = path.resolve(caminho);
 	if (alvo === path.parse(alvo).root) return 'É a raiz do disco';
 	if (alvo.split(/[\\/]/).some((parte) => DO_SISTEMA.test(parte))) return 'Arquivo do sistema';
-	if (dentroDe(alvo, pastas.windows) && !liberadosNoWindows().some((p) => dentroDe(alvo, p))) return 'Faz parte do Windows';
-	if (proibidas().some((p) => p && dentroDe(alvo, p))) return 'Pasta protegida. Use a aba Programas para desinstalar';
+	if (comReais([pastas.windows]).some((p) => dentroDe(alvo, p)) && !comReais(liberadosNoWindows()).some((p) => dentroDe(alvo, p)))
+		return 'Faz parte do Windows';
+	if (comReais(proibidas()).some((p) => dentroDe(alvo, p))) return 'Pasta protegida. Use a aba Programas para desinstalar';
 	// Também barra quem contém uma pasta protegida, como C:\Users.
-	if ([...intocaveis(), ...proibidas(), pastas.windows].some((p) => p && dentroDe(p, alvo)))
+	if (comReais([...intocaveis(), ...proibidas(), pastas.windows]).some((p) => dentroDe(p, alvo)))
 		return 'Pasta essencial do Windows ou do seu usuário';
 	return null;
 }
+
+/** O mesmo, também para onde o caminho leva de verdade: uma pasta comum pode ser um atalho para dentro do Windows. */
+export const motivoProtegidoDeVerdade = (caminho: string) => motivoProtegido(caminho) ?? motivoProtegido(lugarRealDoItem(caminho));

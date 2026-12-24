@@ -91,6 +91,7 @@ test('juntar a cópia de outro cofre pede a senha dela, e a senha mestra daqui c
 	const copia = path.join(pc.raiz, 'outro.cofre');
 	outro.c.salvarCopia(copia);
 	fs.rmSync(arquivo());
+	fs.rmSync(`${arquivo()}.anterior`);
 
 	const { c, codigo } = await criado();
 	c.salvar(conta('trabalho'));

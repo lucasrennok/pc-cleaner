@@ -1,5 +1,8 @@
 import type {
 	AcaoPrograma,
+	AnaliseUsb,
+	AparelhoUsb,
+	ExtensaoNavegador,
 	Api,
 	Backup,
 	Bloqueado,
@@ -14,7 +17,9 @@ import type {
 	Resultado,
 } from '../compartilhado/tipos.ts';
 
+import { Esperado } from './log.ts';
 import { criarDemonstracaoExtra } from './demonstracao-extra.ts';
+import { avaliarExtensao } from './navegadores.ts';
 import { lerBloqueios } from './origens.ts';
 import { problemasDoPc } from './problemas.ts';
 
@@ -70,6 +75,72 @@ const ORIGENS_DE_EXEMPLO = [
 	quemE('198.51.100.7', { dono: 'Nuvem de Exemplo', pais: 'US' }),
 ];
 
+const EXTENSOES_DO_NAVEGADOR: ExtensaoNavegador[] = [
+	{
+		manifesto: { permissions: ['cookies', 'tabs'], host_permissions: ['<all_urls>'] },
+		origem: 'pasta' as const,
+		nome: 'Cupons Grátis Turbo',
+		descricao: 'Descontos em todas as lojas',
+		navegador: 'Opera GX',
+	},
+	{
+		manifesto: { permissions: ['webRequest', 'storage'], host_permissions: ['<all_urls>'] },
+		origem: 'loja' as const,
+		nome: 'Bloqueador de Exemplo',
+		descricao: 'Tira anúncios das páginas',
+		navegador: 'Opera GX',
+	},
+	{ manifesto: { permissions: ['storage'] }, origem: 'loja' as const, nome: 'Tema de Exemplo', descricao: '', navegador: 'Microsoft Edge' },
+].map(({ manifesto, origem, ...e }, i) => ({
+	...e,
+	id: `x${i}`,
+	codigo: 'abcdefghijklmnop'.repeat(2),
+	perfil: 'Principal',
+	versao: '1.0.0',
+	ligada: true,
+	origem,
+	endereco: `${e.navegador === 'Opera GX' ? 'opera' : 'edge'}://extensions/?id=${'abcdefghijklmnop'.repeat(2)}`,
+	caminho: 'C:\\Users\\Ana\\Downloads\\cupons',
+	...avaliarExtensao({ manifesto, origem }),
+}));
+const USB_DE_EXEMPLO = (): AparelhoUsb[] => {
+	const base = {
+		apelido: '',
+		fabricante: '',
+		temSerie: true,
+		primeira: ha(40),
+		motivos: [],
+		ligado: true,
+		travado: false,
+		letras: [],
+		bytes: 0,
+	};
+	return [
+		{ ...base, id: 'u1', nome: 'Pendrive de Exemplo 32 GB', tipo: 'armazenamento', situacao: 'novo', ultima: Date.now(), travado: true },
+		{
+			...base,
+			id: 'u2',
+			nome: 'Teclado USB',
+			tipo: 'teclado',
+			situacao: 'novo',
+			temSerie: false,
+			ultima: Date.now(),
+			motivos: ['Diz que é teclado e pendrive ao mesmo tempo, um truque usado para digitar comandos sozinho'],
+		},
+		{ ...base, id: 'u3', nome: 'Mouse sem fio', apelido: 'Mouse do trabalho', tipo: 'mouse', situacao: 'confiavel', ultima: Date.now() },
+		{
+			...base,
+			id: 'u4',
+			nome: 'HD Externo 1 TB',
+			apelido: 'HD de backup',
+			tipo: 'armazenamento',
+			situacao: 'confiavel',
+			ligado: false,
+			ultima: ha(6),
+		},
+	];
+};
+
 /** Respostas inventadas no lugar do Have I Been Pwned e do XposedOrNot. */
 export const buscarFalso = async (url: string): Promise<Response> =>
 	url.includes('pwnedpasswords')
@@ -124,8 +195,15 @@ type SoTela =
 	| 'copiarSenha'
 	| 'salvarSenha'
 	| 'excluirSenha'
+	| 'verCodigos'
+	| 'salvarCodigos'
+	| 'riscarCodigo'
+	| 'copiarCodigo'
 	| 'gerarSenha'
 	| 'salvarCopiaCofre'
+	| 'copiaAutomatica'
+	| 'ligarCopiaAutomatica'
+	| 'desligarCopiaAutomatica'
 	| 'usarCopiaCofre'
 	| 'juntarCopiaCofre'
 	| 'senhasNaTela'
@@ -165,6 +243,7 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 			bytes: 6.4 * GB,
 			porDisco: { 'C:': 6.4 * GB },
 			itens: 212,
+			semProva: 1,
 			restauravel: true,
 		},
 		{
@@ -176,6 +255,7 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 			bytes: 0,
 			porDisco: {},
 			itens: 3,
+			semProva: 0,
 			restauravel: true,
 		},
 		{
@@ -187,13 +267,34 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 			bytes: 0,
 			porDisco: {},
 			itens: 1,
+			semProva: 0,
 			restauravel: false,
 		},
 	];
 	const feito = (ids: string[], bytes = 0): Promise<Resultado> =>
 		espera({ feitos: ids.length, bytes, avisos: [], backupId: backups[0]?.id ?? null }, 'Guardando no backup');
 	let fila: ItemFila[] = [];
-	let excecoes: Excecao[] = [];
+	let excecoes: Excecao[] = [
+		{
+			caminho: 'C:\\Users\\Ana\\AppData\\Roaming\\svchost32.exe',
+			codigo: 'c'.repeat(64),
+			motivos: ['Tem nome de programa do Windows, mas está em outra pasta'],
+			quando: ha(1),
+			nota: '',
+			situacao: 'intrusa',
+			aberto: true,
+		},
+	];
+	let usb: AparelhoUsb[] = USB_DE_EXEMPLO();
+	const estadoUsb = async (): Promise<AnaliseUsb> => ({
+		itens: usb,
+		historico: usb.map((u) => ({ quando: u.ultima, id: u.id, nome: u.apelido || u.nome })),
+		podeTravar: true,
+	});
+	const mudarUsb = (id: string, m: Partial<AparelhoUsb>) => {
+		usb = usb.map((u) => (u.id === id ? { ...u, ...m } : u));
+		return estadoUsb();
+	};
 	let aceitos: EspiaoAceito[] = [];
 	const cortados = new Map<string, string>();
 	const desativados = new Set(['i1']);
@@ -436,17 +537,32 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 			}),
 		isolar: (ids) => feito(ids, 2 * MB),
 		confiarEmArquivos: (ids, nota) => {
-			excecoes = ids.map((id) => ({
+			const novas = ids.map((id) => ({
 				caminho: id === 't0' ? 'C:\\Users\\Ana\\Downloads\\boleto.pdf.exe' : 'C:\\Users\\Ana\\Downloads\\instalador-jogo.exe',
 				codigo: 'b'.repeat(64),
 				motivos: ['Não tem assinatura digital'],
 				quando: Date.now(),
 				nota,
 			}));
+			excecoes = [...excecoes, ...novas];
 			return feito(ids);
 		},
 		excecoes: async () => excecoes,
 		tirarExcecao: async (caminho) => void (excecoes = excecoes.filter((e) => e.caminho !== caminho)),
+		confirmarExcecao: async (caminho) => {
+			excecoes = excecoes.map(({ situacao, aberto: _, ...e }) => (e.caminho === caminho || !situacao ? e : { ...e, situacao }));
+		},
+		analisarNavegadores: () => espera({ navegadores: ['Opera GX', 'Microsoft Edge'], itens: EXTENSOES_DO_NAVEGADOR }),
+		verExtensaoNaLoja: async () => {},
+		abrirNoWindows: async () => {},
+		analisarUsb: () => estadoUsb(),
+		permitirUsb: (id) => mudarUsb(id, { situacao: 'confiavel', travado: false }),
+		recusarUsb: (id) => mudarUsb(id, { situacao: 'recusado' }),
+		apelidarUsb: (id, apelido) => mudarUsb(id, { apelido: apelido.slice(0, 60) }),
+		esquecerUsb: (id) => {
+			usb = usb.filter((u) => u.id !== id);
+			return estadoUsb();
+		},
 		analisarPrivacidade: () =>
 			espera({
 				completo: true,
@@ -906,7 +1022,8 @@ export function criarDemonstracao(avisar: (texto: string) => void): Omit<Api, So
 		apagarArquivos: (ids) => feito(ids, 2.7 * GB),
 		backups: () => espera(backups),
 		detalharBackup: async (id) => {
-			const backup = backups.find((b) => b.id === id)!;
+			const backup = backups.find((b) => b.id === id);
+			if (!backup) throw new Esperado('Este backup não existe mais');
 			return {
 				backup,
 				total: 2,

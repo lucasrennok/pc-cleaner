@@ -278,6 +278,13 @@ export function criarArquivosVigiados(f: FerramentasVigiados) {
 	const agora = f.agora ?? Date.now;
 	let ultimos = new Map<string, { alvo: Alvo; codigo: string }>();
 	let emCurso: Promise<AnaliseIntegridade> | null = null;
+	/** Verificar leva um minuto e grava tudo no fim. O que a pessoa aceitasse no meio se perderia, então espera a vez. */
+	let fila: Promise<unknown> = Promise.resolve();
+	const emFila = <T>(fazer: () => T | Promise<T>): Promise<T> => {
+		const r = fila.then(fazer);
+		fila = r.catch(() => {});
+		return r;
+	};
 
 	function alvosDoSistema(carregados: string[]): Alvo[] {
 		const s32 = path.join(pastas.windows, 'System32');
@@ -492,47 +499,52 @@ export function criarArquivosVigiados(f: FerramentasVigiados) {
 
 	const op = {
 		analisarIntegridade: () =>
-			(emCurso ??= verificar(true)
+			(emCurso ??= emFila(() => verificar(true))
 				.then((r) => r.analise)
 				.finally(() => (emCurso = null))),
 		/** O conteúdo de agora passa a ser o certo. Se mudar de novo, o app avisa de novo. */
-		aceitarArquivos: async (ids: string[]): Promise<Resultado> => {
-			const b = ler();
-			const r: Resultado = { feitos: 0, bytes: 0, avisos: [], backupId: null };
-			for (const { alvo, codigo } of ids.map(pegar)) {
-				try {
-					// Pode ter mudado entre a verificação e o clique, e aí a pessoa não viu o que está aceitando.
-					if ((await codigoOuNada(alvo.caminho)) !== codigo) throw new Esperado('Mudou agora há pouco. Verifique de novo.');
-					b.arquivos[chaveDe(alvo.caminho)] = novoRegistro(alvo.caminho, codigo, { situacao: '', dono: '' }, true);
-					r.feitos++;
-				} catch (erro) {
-					r.avisos.push(`${path.win32.basename(alvo.caminho)}: ${textoDoErro(erro)}`);
+		aceitarArquivos: (ids: string[]): Promise<Resultado> =>
+			emFila(async () => {
+				const b = ler();
+				const r: Resultado = { feitos: 0, bytes: 0, avisos: [], backupId: null };
+				for (const { alvo, codigo } of ids.map(pegar)) {
+					try {
+						// Pode ter mudado entre a verificação e o clique, e aí a pessoa não viu o que está aceitando.
+						if ((await codigoOuNada(alvo.caminho)) !== codigo) throw new Esperado('Mudou agora há pouco. Verifique de novo.');
+						b.arquivos[chaveDe(alvo.caminho)] = novoRegistro(alvo.caminho, codigo, { situacao: '', dono: '' }, true);
+						r.feitos++;
+					} catch (erro) {
+						r.avisos.push(`${path.win32.basename(alvo.caminho)}: ${textoDoErro(erro)}`);
+					}
 				}
-			}
-			guarda.gravar(b);
-			return r;
-		},
+				guarda.gravar(b);
+				return r;
+			}),
 		vigiarArquivo: async (): Promise<string | null> => {
-			const b = ler();
+			ler();
 			const caminho = await f.escolherArquivo();
 			if (!caminho) return null;
-			if (b.extras.some((e) => chaveDe(e) === chaveDe(caminho))) throw new Esperado('Este arquivo já está na lista');
-			if (b.extras.length >= 100) throw new Esperado('O limite é de 100 arquivos escolhidos por você');
-			const codigo = await codigoOuNada(caminho);
-			if (!codigo) throw new Esperado('O app não consegue ler esse arquivo');
-			b.extras.push(caminho);
-			b.arquivos[chaveDe(caminho)] = novoRegistro(caminho, codigo, { situacao: '', dono: '' });
-			guarda.gravar(b);
-			return caminho;
+			return emFila(async () => {
+				const b = ler();
+				if (b.extras.some((e) => chaveDe(e) === chaveDe(caminho))) throw new Esperado('Este arquivo já está na lista');
+				if (b.extras.length >= 100) throw new Esperado('O limite é de 100 arquivos escolhidos por você');
+				const codigo = await codigoOuNada(caminho);
+				if (!codigo) throw new Esperado('O app não consegue ler esse arquivo');
+				b.extras.push(caminho);
+				b.arquivos[chaveDe(caminho)] = novoRegistro(caminho, codigo, { situacao: '', dono: '' });
+				guarda.gravar(b);
+				return caminho;
+			});
 		},
-		deixarDeVigiar: async (id: string) => {
-			const b = ler();
-			const { alvo } = pegar(String(id));
-			if (!alvo.extra) throw new Esperado('Só dá para tirar os arquivos que você adicionou');
-			b.extras = b.extras.filter((e) => chaveDe(e) !== chaveDe(alvo.caminho));
-			delete b.arquivos[chaveDe(alvo.caminho)];
-			guarda.gravar(b);
-		},
+		deixarDeVigiar: (id: string) =>
+			emFila(() => {
+				const b = ler();
+				const { alvo } = pegar(String(id));
+				if (!alvo.extra) throw new Esperado('Só dá para tirar os arquivos que você adicionou');
+				b.extras = b.extras.filter((e) => chaveDe(e) !== chaveDe(alvo.caminho));
+				delete b.arquivos[chaveDe(alvo.caminho)];
+				guarda.gravar(b);
+			}),
 		pesquisarVigiado: async (id: string, onde: 'busca' | 'virustotal') => {
 			const { alvo, codigo } = pegar(String(id));
 			if (onde === 'virustotal') {
@@ -552,29 +564,29 @@ export function criarArquivosVigiados(f: FerramentasVigiados) {
 	return {
 		op,
 		/** Para a Vigia: só compara, e avisa uma vez por mudança. Sem uma base feita pela pessoa, não começa sozinha. */
-		async vigiar() {
-			const antes = guarda.ler();
-			if (!antes || emCurso) return;
-			const { analise, base } = await verificar(false);
-			let mudou = false;
-			for (const i of analise.itens.filter((x) => x.nivel === 'perigo' || x.nivel === 'atencao')) {
-				const k = chaveDe(i.caminho);
-				const marca = `${i.estado}:${ultimos.get(i.id)?.codigo ?? ''}`;
-				const r = base.arquivos[k];
-				if (r?.avisado === marca) continue;
-				f.anotar({
-					tipo: 'integridade',
-					gravidade: i.nivel === 'perigo' ? 'perigo' : 'atencao',
-					titulo: `Arquivo que não deveria mudar: ${i.nome}`,
-					detalhe: i.texto,
-					alvo: i.nome,
-				});
-				// Um arquivo novo ainda não está na base. Anota um lugar vazio só para não repetir o aviso.
-				base.arquivos[k] = r ? { ...r, avisado: marca } : { ...novoRegistro(i.caminho, '', { situacao: '', dono: '' }), avisado: marca };
-				mudou = true;
-			}
-			if (mudou) guarda.gravar(base);
-		},
+		vigiar: () =>
+			emFila(async () => {
+				if (!guarda.ler()) return;
+				const { analise, base } = await verificar(false);
+				let mudou = false;
+				for (const i of analise.itens.filter((x) => x.nivel === 'perigo' || x.nivel === 'atencao')) {
+					const k = chaveDe(i.caminho);
+					const marca = `${i.estado}:${ultimos.get(i.id)?.codigo ?? ''}`;
+					const r = base.arquivos[k];
+					if (r?.avisado === marca) continue;
+					f.anotar({
+						tipo: 'integridade',
+						gravidade: i.nivel === 'perigo' ? 'perigo' : 'atencao',
+						titulo: `Arquivo que não deveria mudar: ${i.nome}`,
+						detalhe: i.texto,
+						alvo: i.nome,
+					});
+					// Um arquivo novo ainda não está na base. Anota um lugar vazio só para não repetir o aviso.
+					base.arquivos[k] = r ? { ...r, avisado: marca } : { ...novoRegistro(i.caminho, '', { situacao: '', dono: '' }), avisado: marca };
+					mudou = true;
+				}
+				if (mudou) guarda.gravar(base);
+			}),
 		/** Dias desde a última verificação, para a tela lembrar. */
 		diasParado: () => {
 			const b = guarda.ler();

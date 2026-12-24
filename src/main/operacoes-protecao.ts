@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { isIP } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { plural } from '../compartilhado/formato.ts';
+import { plural, semDisfarce } from '../compartilhado/formato.ts';
 import type {
 	AnaliseAmeacas,
 	AnaliseAtualizacoes,
@@ -22,6 +22,8 @@ import type {
 	OrigemBloqueada,
 	MedidaRede,
 	OrigemAtualizacao,
+	ExtensaoNavegador,
+	PaginaDoWindows,
 	Ping,
 	RegraFirewall,
 	Resultado,
@@ -31,7 +33,7 @@ import {
 	ehExposto,
 	fonteTrocada,
 	lerOrigem,
-	lerVersao,
+	versaoQueFicou,
 	lerWinget,
 	semSuporte,
 	versoesConhecidas,
@@ -53,15 +55,16 @@ import {
 } from './espioes.ts';
 import { criarPalavra } from './isca.ts';
 import { anotarEvento, apagarEventos, lerEventos, marcarEventos } from './eventos.ts';
-import { codigoDoArquivo, confiar, deixarDeConfiar, listarExcecoes, semConhecidos } from './excecoes.ts';
-import { iniciar, noTrabalhador, rodar, script } from './executar.ts';
+import { codigoDoArquivo, confiar, confirmarExcecao, deixarDeConfiar, listarExcecoes, semConhecidos } from './excecoes.ts';
+import { iniciar, noTrabalhador, processosAbertos, rodar, script } from './executar.ts';
 import { criarFila } from './fila-atualizacao.ts';
 import { avaliarRegra, nomeDoPrograma } from './firewall.ts';
 import { codigosDoPacote, scriptProprio } from './integridade.ts';
 import { Esperado, registrarErro, textoDoErro } from './log.ts';
+import { lerNavegadores } from './navegadores.ts';
 import { identificarLocal, lerBloqueios, lerDono, type AparelhosBrutos } from './origens.ts';
 import type { ProgramaBruto } from './programas.ts';
-import { motivoProtegido } from './protecao.ts';
+import { motivoProtegidoDeVerdade } from './protecao.ts';
 import type { Analises } from './relatorio.ts';
 import {
 	agruparPorPrograma,
@@ -75,8 +78,10 @@ import {
 	type Contadores,
 	type Trafego,
 } from './rede.ts';
+import { lerJsonDe } from './resposta.ts';
 import type { Exclusivo } from './travas.ts';
 import { atualizarTodasExtensoes, instalarExtensao } from './vscode.ts';
+import { caminhoDoWinget } from './winget.ts';
 
 export interface ContextoProtecao {
 	administrador: boolean;
@@ -116,6 +121,20 @@ const NOME_DA_ACAO: Record<AcaoRegra, string> = {
 	todas: 'todas as redes',
 };
 
+const PAGINAS: Record<PaginaDoWindows, string> = {
+	atualizacao: 'ms-settings:windowsupdate',
+	autoplay: 'ms-settings:autoplay',
+	criptografia: 'ms-settings:deviceencryption',
+};
+/** O Opera e o Firefox procuram pelo código em outro formato. */
+const LOJA: Record<string, string> = {
+	'Google Chrome': 'https://chromewebstore.google.com/detail/',
+	Brave: 'https://chromewebstore.google.com/detail/',
+	Vivaldi: 'https://chromewebstore.google.com/detail/',
+	'Microsoft Edge': 'https://microsoftedge.microsoft.com/addons/detail/',
+	Firefox: 'https://addons.mozilla.org/firefox/addon/',
+};
+
 const vazio = (): Resultado => ({ feitos: 0, bytes: 0, avisos: [], backupId: null });
 
 export function criarProtecao(ctx: ContextoProtecao) {
@@ -127,6 +146,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 	let origens: OrigemBloqueada[] = [];
 	const donos = new Map<string, { dono: string; pais: string }>();
 	let identificadas = { chave: '', quando: 0, valor: [] as IdentidadeOrigem[] };
+	let extensoes: ExtensaoNavegador[] = [];
 	let isca: { palavra: string; desde: number } | null = null;
 	const atualizacoes = new Map<string, { item: Atualizacao; pacote?: string }>();
 	const medidas: MedidaRede[] = [];
@@ -158,7 +178,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 				onde: a.onde,
 				bytes: a.bytes,
 				aberto: a.processos.length > 0,
-				bloqueio: motivoProtegido(a.caminho),
+				bloqueio: motivoProtegidoDeVerdade(a.caminho),
 			};
 			ameacas.set(id, ameaca);
 			return [ameaca];
@@ -166,12 +186,24 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		return semConhecidos(achadas);
 	}
 
+	/** O que entrou nas listas de confiança sem ninguém clicar no app, e se está aberto agora. */
+	async function intrusos() {
+		const itens = [...listarExcecoes(), ...espioesAceitos()].filter((e) => e.situacao === 'intrusa');
+		if (!itens.length) return [];
+		const abertos = await processosAbertos().catch(() => new Set<string>());
+		return itens.map((e) => {
+			const caminho = semDisfarce(e.caminho || ('nome' in e ? e.nome : ''));
+			const nome = path.win32.basename(caminho);
+			return { nome, caminho, aberto: abertos.has(nome.toLowerCase()) };
+		});
+	}
+
 	/** Avalia arquivos avulsos, para a vigia olhar o que acabou de chegar. */
 	const avaliarArquivos = async (arquivos: string[]) => paraAmeacas(lista((await script<AmeacasBrutas>('ameacas', { arquivos })).itens));
 
 	async function analisarAmeacas(): Promise<AnaliseAmeacas> {
 		ctx.avisar('Conferindo a assinatura dos programas');
-		const d = await script<AmeacasBrutas>('ameacas', {});
+		const d = await script<AmeacasBrutas>('ameacas', { baixados: pastas.baixados, mesa: pastas.mesa, temp: pastas.temp });
 		ameacas.clear();
 		const itens = lista(d.itens);
 		return {
@@ -187,7 +219,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 			const caminhos = ids.map((id) => pegar(id, ameacas).caminho);
 			const r = vazio();
 			const livres = caminhos.filter((c) => {
-				const motivo = motivoProtegido(c);
+				const motivo = motivoProtegidoDeVerdade(c);
 				if (motivo) r.avisos.push(`${c}: ${motivo}. Peça uma verificação ao antivírus.`);
 				return !motivo;
 			});
@@ -293,7 +325,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		if (ja) return ja;
 		try {
 			const r = await fetch(`https://rdap.org/ip/${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(10_000) });
-			const d = lerDono(await r.json());
+			const d = lerDono(await lerJsonDe(r));
 			if (r.ok) donos.set(ip, d);
 			return d;
 		} catch {
@@ -536,7 +568,14 @@ export function criarProtecao(ctx: ContextoProtecao) {
 
 	// ---------- Atualizações ----------
 
-	const winget = () => path.join(pastas.local, 'Microsoft', 'WindowsApps', 'winget.exe');
+	const winget = () => caminhoDoWinget(ctx.administrador);
+	async function noWinget(args: string[]) {
+		const r = await rodar(winget(), args);
+		// O original, fora do pacote dele, pode não achar uma biblioteca do Windows.
+		if (r.codigo >>> 0 === 0xc0000135)
+			throw new Esperado('O winget não abriu como administrador neste PC. Abra o PC Cleaner sem administrador.');
+		return r;
+	}
 
 	async function analisarAtualizacoes(): Promise<AnaliseAtualizacoes> {
 		const itens: { item: Omit<Atualizacao, 'id'>; pacote?: string }[] = [];
@@ -572,7 +611,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 			}),
 			tentar('Programas', async () => {
 				await conferirFonte();
-				const { saida } = await rodar(winget(), ['upgrade', '--source', 'winget', '--disable-interactivity']);
+				const { saida } = await noWinget(['upgrade', '--source', 'winget', '--disable-interactivity']);
 				for (const p of lerWinget(saida)) {
 					const inteiro = !p.id.endsWith('…');
 					const importante = ehExposto(p.nome) || ehExposto(p.id);
@@ -599,7 +638,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 					[...new Set(versoes.map((v) => v.produto))].map(async (produto) => {
 						const r = await fetch(`https://endoflife.date/api/v1/products/${produto}/`, { signal: AbortSignal.timeout(15_000) });
 						if (!r.ok) throw new Error(`endoflife.date respondeu ${r.status}`);
-						respostas.set(produto, ((await r.json()) as { result: { releases: Lancamento[] } }).result.releases);
+						respostas.set(produto, ((await lerJsonDe(r)) as { result: { releases: Lancamento[] } }).result.releases);
 					}),
 				);
 				for (const v of versoes) {
@@ -624,7 +663,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 
 	/** Se alguém trocou o endereço do catálogo, o winget poderia baixar programas falsos. */
 	async function conferirFonte() {
-		const outra = fonteTrocada((await rodar(winget(), ['source', 'list'])).saida);
+		const outra = fonteTrocada((await noWinget(['source', 'list'])).saida);
 		if (outra)
 			throw new Error(
 				`O catálogo do winget foi trocado para ${outra}. Para voltar ao da Microsoft, rode como administrador: winget source reset --force`,
@@ -635,14 +674,15 @@ export function criarProtecao(ctx: ContextoProtecao) {
 	const fila = criarFila({
 		exclusivo: ctx.exclusivo,
 		instalar: (pacote, aoFalar) =>
-			iniciar(winget(), ['upgrade', ...comPacote(pacote), '--accept-package-agreements', '--accept-source-agreements'], aoFalar),
+			iniciar(winget(), ['upgrade', ...comPacote(pacote), '--accept-package-agreements', '--accept-source-agreements'], { aoFalar }),
 		versaoInstalada: async (pacote) => {
 			// Dá tempo de o instalador interrompido soltar o que estava usando.
 			await esperar(2000);
-			return lerVersao((await rodar(winget(), ['list', ...comPacote(pacote)])).saida, pacote);
+			const { codigo, saida } = await noWinget(['list', ...comPacote(pacote)]);
+			return versaoQueFicou(codigo, saida, pacote);
 		},
 		instalarVersao: async (pacote, versao) => {
-			const { codigo, saida } = await rodar(winget(), [
+			const { codigo, saida } = await noWinget([
 				'install',
 				...comPacote(pacote),
 				'--version',
@@ -678,7 +718,7 @@ export function criarProtecao(ctx: ContextoProtecao) {
 	async function origemAtualizacao(id: string): Promise<OrigemAtualizacao> {
 		const { pacote } = pegar(id, atualizacoes);
 		if (!pacote) throw new Esperado('Esta atualização não passa pelo app');
-		return lerOrigem((await rodar(winget(), ['show', ...comPacote(pacote)])).saida);
+		return lerOrigem((await noWinget(['show', ...comPacote(pacote)])).saida);
 	}
 
 	/** A procura completa olha dentro dos programas abertos e demora mais, então a vigia usa a curta. */
@@ -732,8 +772,8 @@ export function criarProtecao(ctx: ContextoProtecao) {
 						pastas.localLow,
 						pastas.programData,
 						pastas.documentos,
-						path.join(casa, 'Desktop'),
-						path.join(casa, 'Downloads'),
+						pastas.mesa,
+						pastas.baixados,
 						path.join(path.dirname(casa), 'Public'),
 					]),
 				].filter(Boolean),
@@ -765,8 +805,29 @@ export function criarProtecao(ctx: ContextoProtecao) {
 			}
 			return r;
 		},
-		excecoes: async () => listarExcecoes(),
+		excecoes: async () => {
+			const itens = listarExcecoes();
+			if (!itens.some((e) => e.situacao === 'intrusa')) return itens;
+			const abertos = await processosAbertos().catch(() => new Set<string>());
+			return itens.map((e) => (e.situacao === 'intrusa' ? { ...e, aberto: abertos.has(path.win32.basename(e.caminho).toLowerCase()) } : e));
+		},
 		tirarExcecao: async (caminho: string) => deixarDeConfiar(String(caminho)),
+		confirmarExcecao: async (caminho: string) => confirmarExcecao(String(caminho)),
+		analisarNavegadores: async () => {
+			const r = lerNavegadores();
+			extensoes = r.itens;
+			return r;
+		},
+		verExtensaoNaLoja: async (id: string) => {
+			const e = extensoes.find((x) => x.id === String(id));
+			const loja = e && LOJA[e.navegador];
+			if (!e || !loja) throw new Esperado('Não sei em qual loja procurar esta extensão');
+			await ctx.abrirSite(loja + encodeURIComponent(e.codigo));
+		},
+		abrirNoWindows: async (pagina: PaginaDoWindows) => {
+			if (typeof pagina !== 'string' || !Object.hasOwn(PAGINAS, pagina)) throw new Error('Página desconhecida');
+			await ctx.abrirSite(PAGINAS[pagina]);
+		},
 		analisarPrivacidade: () => analisarPrivacidade(true),
 		aceitarEspiao: async (id: string, nota: string) => aceitarEspiao(pegar(id, espioes), String(nota ?? '')),
 		tirarEspiaoAceito: async (id: string) => tirarEspiaoAceito(String(id)),
@@ -884,7 +945,17 @@ export function criarProtecao(ctx: ContextoProtecao) {
 		},
 	} satisfies Partial<Api>;
 
-	return { op, avaliarArquivos, procurarAtaque, bloquearIp, liberarTemporarios, analisarPrivacidade, enderecoDoRoteador, antivirus };
+	return {
+		op,
+		avaliarArquivos,
+		intrusos,
+		procurarAtaque,
+		bloquearIp,
+		liberarTemporarios,
+		analisarPrivacidade,
+		enderecoDoRoteador,
+		antivirus,
+	};
 }
 
 export type Protecao = ReturnType<typeof criarProtecao>;

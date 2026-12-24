@@ -5,7 +5,7 @@ import { pastas } from '../src/main/caminhos.ts';
 
 /** Monta um "Windows" falso em uma pasta temporária e aponta o app para ele. */
 export function pcFalso() {
-	const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pc-cleaner-teste-')));
+	const raiz = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pc-cleaner-teste-')));
 	const casa = path.join(raiz, 'Users', 'Ana');
 	Object.assign(pastas, {
 		casa,
@@ -18,9 +18,11 @@ export function pcFalso() {
 		programas86: path.join(raiz, 'Program Files (x86)'),
 		dados: path.join(casa, 'AppData', 'Local', 'PC Cleaner'),
 		documentos: path.join(casa, 'Documents'),
+		baixados: path.join(casa, 'Downloads'),
+		mesa: path.join(casa, 'Desktop'),
 	});
 	for (const p of [pastas.local, pastas.roaming, pastas.localLow, pastas.dados]) fs.mkdirSync(p, { recursive: true });
-	return { raiz, desfazer: () => fs.rmSync(raiz, { recursive: true, force: true }) };
+	return { raiz, desfazer: () => fs.rmSync(raiz, { recursive: true, force: true, maxRetries: 5 }) };
 }
 
 export function escrever(texto: string, ...partes: string[]) {

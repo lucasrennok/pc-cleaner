@@ -16,6 +16,9 @@ export const pastas = {
 	programas: process.env.ProgramFiles ?? `${sistema}\\Program Files`,
 	programas86: process.env['ProgramFiles(x86)'] ?? `${sistema}\\Program Files (x86)`,
 	temp: os.tmpdir(),
+	/** Downloads e Área de Trabalho podem ter sido movidos para outro disco. O Windows diz onde estão, quando o app abre. */
+	baixados: path.join(casa, 'Downloads'),
+	mesa: path.join(casa, 'Desktop'),
 	/** Preenchidas quando o app abre. */
 	dados: '',
 	documentos: '',

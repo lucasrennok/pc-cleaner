@@ -12,6 +12,7 @@ import { pastas } from '../src/main/caminhos.ts';
 import { criarCofre, GUARDAR_ANTIGO } from '../src/main/cofre.ts';
 import { avisosDeEstabilidade, avisoDeSobreposicao } from '../src/main/estabilidade.ts';
 import { usarCadeado } from '../src/main/guardar.ts';
+import { fecharOficina, pastaOficina, usarOficina } from '../src/main/ambiente.ts';
 import { criarMedidor, PRESENTMON, resumir } from '../src/main/medidor.ts';
 import { criarModoJogo } from '../src/main/modo-jogo.ts';
 import type { AparelhosBrutos } from '../src/main/origens.ts';
@@ -377,7 +378,7 @@ test('medidor: média, piores 1% e travadinhas, ignorando a imagem secundária',
 	assert.ok(resumir(csv(Array.from({ length: 200 }, () => 16)).replace('MsBetweenPresents', 'FrameTime')));
 });
 
-test('medidor: só roda o programa conferido, só ligado e só como administrador', async () => {
+test('medidor: só roda o programa conferido, só ligado e só como administrador', async (t) => {
 	const chamadas: string[][] = [];
 	const base = {
 		administrador: true,
@@ -394,6 +395,8 @@ test('medidor: só roda o programa conferido, só ligado e só como administrado
 		notificar: () => {},
 	};
 	const m = criarMedidor(base);
+	t.after(fecharOficina);
+	usarOficina(fs.mkdtempSync(path.join(pc.raiz, 'oficina-')));
 	await assert.rejects(m.op.medirFps('D:\\Jogos\\jogo.exe', 60, 'antes'), /não está mais aberto/);
 	await m.op.programasParaMedir();
 	await assert.rejects(m.op.medirFps('D:\\Jogos\\jogo.exe', 60, 'antes'), /não é o esperado/);
@@ -413,10 +416,9 @@ test('medidor: só roda o programa conferido, só ligado e só como administrado
 	const [x] = (await m.op.estadoMedidor()).medicoes;
 	assert.deepEqual([x!.jogo, x!.media, x!.momento, x!.segundos, x!.modoJogo], ['Jogo', 100, 'depois', 60, true]);
 	assert.equal(chamadas[0]![2], 'jogo.exe');
-	assert.deepEqual(
-		fs.readdirSync(pastas.dados).filter((n) => n.endsWith('.csv')),
-		[],
-	);
+	// Roda de dentro da pasta protegida, e não de onde foi baixado.
+	assert.ok(chamadas[0]![0]!.startsWith(pastaOficina()!));
+	assert.deepEqual(fs.readdirSync(pastaOficina()!), []);
 });
 
 // ---------- Placa de vídeo ----------

@@ -89,6 +89,65 @@ export interface ItemSeguranca {
 	situacao: 'ok' | 'atencao' | 'info';
 	valor: string;
 	explicacao: string;
+	/** Página das Configurações do Windows onde se resolve. */
+	abrir?: PaginaDoWindows;
+}
+export type PaginaDoWindows = 'atualizacao' | 'autoplay' | 'criptografia';
+
+export interface ExtensaoNavegador {
+	id: string;
+	/** O código dela na loja. */
+	codigo: string;
+	navegador: string;
+	perfil: string;
+	nome: string;
+	descricao: string;
+	versao: string;
+	ligada: boolean;
+	/** Pasta: carregada do PC, sem loja. Imposta: posta por uma regra, e o navegador não deixa tirar. */
+	origem: 'loja' | 'outra' | 'pasta' | 'imposta';
+	/** Onde tirar, dentro do navegador. */
+	endereco: string;
+	caminho: string;
+	/** Poder: faz muita coisa, mas veio da loja. */
+	nivel: 'ok' | 'poder' | 'atencao' | 'perigo';
+	pode: string[];
+	motivos: string[];
+}
+export interface AnaliseNavegadores {
+	navegadores: string[];
+	itens: ExtensaoNavegador[];
+}
+
+export type TipoUsb = 'armazenamento' | 'teclado' | 'mouse' | 'celular' | 'camera' | 'audio' | 'rede' | 'outro';
+export interface AparelhoUsb {
+	id: string;
+	apelido: string;
+	nome: string;
+	fabricante: string;
+	tipo: TipoUsb;
+	/** Sem número próprio, outro igual passaria por ele. */
+	temSerie: boolean;
+	situacao: 'novo' | 'confiavel' | 'recusado';
+	primeira: number;
+	ultima: number;
+	/** Por que o app desconfia dele. */
+	motivos: string[];
+	ligado: boolean;
+	travado: boolean;
+	letras: string[];
+	bytes: number;
+}
+export interface AnaliseUsb {
+	itens: AparelhoUsb[];
+	historico: { quando: number; id: string; nome: string }[];
+	/** Travar pendrive precisa de administrador. */
+	podeTravar: boolean;
+}
+
+export interface CodigoRecuperacao {
+	codigo: string;
+	usado: boolean;
 }
 
 export interface Disco {
@@ -155,6 +214,10 @@ export interface Excecao {
 	quando: number;
 	/** Por que a pessoa confia. */
 	nota: string;
+	/** Antiga: de antes de o app proteger a lista. Intrusa: apareceu sem passar pelo app. Nenhuma das duas vale. */
+	situacao?: 'antiga' | 'intrusa';
+	/** Só nas intrusas: há um programa com o mesmo nome em execução. */
+	aberto?: boolean;
 }
 
 /** Programa que usou a câmera ou o microfone. */
@@ -185,6 +248,7 @@ export interface EspiaoAceito extends Pick<Espiao, 'id' | 'nome' | 'caminho' | '
 	codigo: string;
 	nota: string;
 	quando: number;
+	situacao?: 'antiga' | 'intrusa';
 }
 
 /** Resultado do teste em que a pessoa digita uma palavra sorteada e o app procura quem gravou. */
@@ -487,6 +551,9 @@ export interface AnaliseAtualizacoes {
 
 /** Abas para onde uma notificação pode levar. */
 export type AbaDestino =
+	| 'usb'
+	| 'navegadores'
+	| 'hardware'
 	| 'programas'
 	| 'inicializacao'
 	| 'extensoes'
@@ -506,6 +573,8 @@ export interface Evento {
 	id: string;
 	quando: number;
 	tipo:
+		| 'usb'
+		| 'navegador'
 		| 'programa'
 		| 'inicializacao'
 		| 'arquivo'
@@ -519,7 +588,8 @@ export interface Evento {
 		| 'espiao'
 		| 'vazamento'
 		| 'backup'
-		| 'integridade';
+		| 'integridade'
+		| 'disco';
 	gravidade: 'info' | 'atencao' | 'perigo';
 	titulo: string;
 	detalhe: string;
@@ -541,7 +611,19 @@ export interface EstadoVigia {
 }
 
 export type TarefaVigia =
-	'programas' | 'defesas' | 'espioes' | 'integridade' | 'arquivos' | 'rede' | 'aparelhos' | 'trafego' | 'atualizacoes' | 'vazamentos';
+	| 'programas'
+	| 'defesas'
+	| 'espioes'
+	| 'integridade'
+	| 'arquivos'
+	| 'rede'
+	| 'aparelhos'
+	| 'trafego'
+	| 'atualizacoes'
+	| 'vazamentos'
+	| 'discos'
+	| 'navegadores'
+	| 'usb';
 export type Ritmo = 'economico' | 'normal' | 'continuo';
 
 // ---------- Senhas ----------
@@ -556,6 +638,16 @@ export interface EstadoCofre {
 	espera: number;
 	/** Cofres de senhas mestras esquecidas, ainda trancados. */
 	antigos: CofreAntigo[];
+}
+
+/** Cópia do arquivo de senhas em outro disco, feita sozinha. */
+export interface CopiaAutomatica {
+	/** Null quando está desligada. */
+	pasta: string | null;
+	ultima: number | null;
+	erro: string;
+	/** Se o disco queimar, a cópia vai junto. */
+	mesmoDisco: boolean;
 }
 
 export interface CofreAntigo {
@@ -576,6 +668,8 @@ export interface Senha {
 	repetida: number;
 	/** Quantas vezes apareceu em vazamentos. Null quando ainda não foi conferida. */
 	vazada: number | null;
+	/** Quantos códigos de recuperação há, e quantos ainda servem. */
+	codigos: { total: number; livres: number };
 }
 
 export interface ResultadoImportacao {
@@ -892,6 +986,8 @@ export interface Backup {
 	/** Espaço ocupado em cada disco, por letra ("C:"). */
 	porDisco: Record<string, number>;
 	itens: number;
+	/** Itens que podem ter sido mudados por outro programa. Só conta com o app como administrador. */
+	semProva: number;
 	/** Programas desinstalados não voltam sozinhos: o backup guarda só a ficha. */
 	restauravel: boolean;
 }
@@ -911,7 +1007,14 @@ export interface Resultado {
 }
 
 export interface Config {
-	tema: 'escuro' | 'claro' | 'sistema';
+	/** Simples mostra só as abas do dia a dia. */
+	modo: 'simples' | 'completo';
+	/** A pessoa já passou pelas boas-vindas. */
+	comecou: boolean;
+	tema: 'escuro' | 'claro' | 'sistema' | 'contraste';
+	destaque: Destaque;
+	/** Tamanho de tudo na tela, em porcentagem. */
+	tamanho: number;
 	/** Vazio significa todos os discos. */
 	discos: string[];
 	diasBackup: number;
@@ -920,6 +1023,8 @@ export interface Config {
 	diasSemUso: number;
 	minimoArquivoMB: number;
 	mostrarProtegidos: boolean;
+	/** Cria um ponto de restauração do Windows antes de mexer no registro. */
+	pontoRestauracao: boolean;
 	/** Fechar a janela deixa o app ao lado do relógio. Desligado, fechar sai do app. */
 	ficarNaBandeja: boolean;
 	/** Pergunta ao GitHub se há versão nova do app. */
@@ -946,10 +1051,22 @@ export interface Config {
 	minutosJogo: number;
 	/** Minutos sem uso até as senhas trancarem. */
 	minutosTrancar: number;
+	/** Trava pendrive novo até a pessoa permitir. Só funciona como administrador, com a vigia ligada. */
+	travarPendrive: boolean;
 }
 
+export const DESTAQUES = ['verde', 'azul', 'roxo', 'rosa', 'laranja'] as const;
+export type Destaque = (typeof DESTAQUES)[number];
+
+/** Os tamanhos de tela que o app oferece. */
+export const TAMANHOS = [90, 100, 110, 125, 150] as const;
+
 export const CONFIG_PADRAO: Config = {
+	modo: 'simples',
+	comecou: false,
 	tema: 'escuro',
+	destaque: 'verde',
+	tamanho: 100,
 	discos: [],
 	diasBackup: 30,
 	apagarVencidos: false,
@@ -957,6 +1074,7 @@ export const CONFIG_PADRAO: Config = {
 	diasSemUso: 180,
 	minimoArquivoMB: 1024,
 	mostrarProtegidos: false,
+	pontoRestauracao: true,
 	ficarNaBandeja: true,
 	procurarVersoes: true,
 	navegador: 'padrao',
@@ -975,6 +1093,9 @@ export const CONFIG_PADRAO: Config = {
 		trafego: true,
 		atualizacoes: true,
 		vazamentos: true,
+		discos: true,
+		navegadores: true,
+		usb: true,
 	},
 	notificar: true,
 	iniciarComWindows: false,
@@ -983,6 +1104,7 @@ export const CONFIG_PADRAO: Config = {
 	modoJogoSozinho: false,
 	minutosJogo: 0,
 	minutosTrancar: 10,
+	travarPendrive: true,
 };
 
 export interface Estado {
@@ -1030,6 +1152,18 @@ export interface Api {
 	confiarEmArquivos(ids: string[], nota: string): Promise<Resultado>;
 	excecoes(): Promise<Excecao[]>;
 	tirarExcecao(caminho: string): Promise<void>;
+	/** A pessoa diz que um item antigo, ou que apareceu sozinho, é mesmo dela. */
+	confirmarExcecao(caminho: string): Promise<void>;
+	analisarNavegadores(): Promise<AnaliseNavegadores>;
+	/** Abre a página da extensão na loja. */
+	verExtensaoNaLoja(id: string): Promise<void>;
+	analisarUsb(): Promise<AnaliseUsb>;
+	/** Marca como confiável e destrava. */
+	permitirUsb(id: string): Promise<AnaliseUsb>;
+	recusarUsb(id: string): Promise<AnaliseUsb>;
+	apelidarUsb(id: string, apelido: string): Promise<AnaliseUsb>;
+	esquecerUsb(id: string): Promise<AnaliseUsb>;
+	abrirNoWindows(pagina: PaginaDoWindows): Promise<void>;
 	analisarPrivacidade(): Promise<AnalisePrivacidade>;
 	aceitarEspiao(id: string, nota: string): Promise<void>;
 	tirarEspiaoAceito(id: string): Promise<void>;
@@ -1120,6 +1254,11 @@ export interface Api {
 	copiarSenha(id: string): Promise<void>;
 	salvarSenha(s: SenhaNova): Promise<void>;
 	excluirSenha(id: string): Promise<void>;
+	verCodigos(id: string): Promise<CodigoRecuperacao[]>;
+	/** Um por linha. Os que já estavam riscados continuam riscados. */
+	salvarCodigos(id: string, texto: string): Promise<void>;
+	riscarCodigo(id: string, posicao: number, usado: boolean): Promise<CodigoRecuperacao[]>;
+	copiarCodigo(id: string, posicao: number): Promise<void>;
 	gerarSenha(o: OpcoesSenha): Promise<string>;
 	/** Null quando a pessoa cancela. */
 	importarSenhas(): Promise<ResultadoImportacao | null>;
@@ -1133,6 +1272,10 @@ export interface Api {
 	esquecerEmail(email: string): Promise<void>;
 	/** Devolve null quando a pessoa cancela. */
 	salvarCopiaCofre(): Promise<string | null>;
+	copiaAutomatica(): Promise<CopiaAutomatica>;
+	/** Abre uma janela para a pessoa escolher a pasta. */
+	ligarCopiaAutomatica(): Promise<CopiaAutomatica>;
+	desligarCopiaAutomatica(): Promise<CopiaAutomatica>;
 	usarCopiaCofre(): Promise<ResultadoCopia | null>;
 	/** Quando a cópia escolhida tem outra senha mestra. */
 	juntarCopiaCofre(senha: string): Promise<ResultadoCopia>;
@@ -1177,7 +1320,8 @@ export interface Api {
 	pararEstresse(): Promise<EstadoTermico>;
 	backups(): Promise<Backup[]>;
 	detalharBackup(id: string): Promise<DetalheBackup>;
-	restaurarBackup(id: string): Promise<Resultado>;
+	/** `confiar`: a pessoa viu a lista e aceita os itens sem prova. */
+	restaurarBackup(id: string, confiar: boolean): Promise<Resultado>;
 	excluirBackup(id: string): Promise<Resultado>;
 	excluirVencidos(): Promise<Resultado>;
 	gerarRelatorio(): Promise<string>;

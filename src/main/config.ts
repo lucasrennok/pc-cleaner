@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG_PADRAO, type Config, type TarefaVigia } from '../compartilhado/tipos.ts';
+import { CONFIG_PADRAO, DESTAQUES, TAMANHOS, type Config, type TarefaVigia } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
+import { gravarInteiro } from './guardar.ts';
 import { registrarErro } from './log.ts';
 
 const arquivo = () => path.join(pastas.dados, 'config.json');
@@ -14,8 +15,14 @@ export function validarConfig(bruta: unknown): Config {
 	const c = (typeof bruta === 'object' && bruta !== null ? bruta : {}) as Partial<Record<keyof Config, unknown>>;
 	const p = CONFIG_PADRAO;
 	const vigiar = (typeof c.vigiar === 'object' && c.vigiar !== null ? c.vigiar : {}) as Partial<Record<TarefaVigia, unknown>>;
+	// Quem já usava o app antes de existir o modo simples continua vendo tudo.
+	const jaUsava = Object.keys(c).length > 0;
 	return {
-		tema: c.tema === 'claro' || c.tema === 'sistema' ? c.tema : 'escuro',
+		modo: c.modo === 'simples' || c.modo === 'completo' ? c.modo : jaUsava ? 'completo' : 'simples',
+		comecou: typeof c.comecou === 'boolean' ? c.comecou : jaUsava,
+		tema: c.tema === 'claro' || c.tema === 'sistema' || c.tema === 'contraste' ? c.tema : 'escuro',
+		destaque: DESTAQUES.find((d) => d === c.destaque) ?? p.destaque,
+		tamanho: TAMANHOS.find((t) => t === c.tamanho) ?? p.tamanho,
 		discos: Array.isArray(c.discos) ? c.discos.filter((d): d is string => typeof d === 'string' && /^[A-Z]:$/.test(d)) : [],
 		diasBackup: inteiro(c.diasBackup, 1, 365, p.diasBackup),
 		apagarVencidos: c.apagarVencidos === true,
@@ -23,6 +30,7 @@ export function validarConfig(bruta: unknown): Config {
 		diasSemUso: inteiro(c.diasSemUso, 30, 1825, p.diasSemUso),
 		minimoArquivoMB: inteiro(c.minimoArquivoMB, 50, 102400, p.minimoArquivoMB),
 		mostrarProtegidos: c.mostrarProtegidos === true,
+		pontoRestauracao: c.pontoRestauracao !== false,
 		ficarNaBandeja: c.ficarNaBandeja !== false,
 		procurarVersoes: c.procurarVersoes !== false,
 		navegador: c.navegador === 'edge' ? 'edge' : 'padrao',
@@ -38,6 +46,7 @@ export function validarConfig(bruta: unknown): Config {
 		modoJogoSozinho: c.modoJogoSozinho === true,
 		minutosJogo: inteiro(c.minutosJogo, 0, 480, p.minutosJogo),
 		minutosTrancar: inteiro(c.minutosTrancar, 1, 120, p.minutosTrancar),
+		travarPendrive: c.travarPendrive !== false,
 	};
 }
 
@@ -52,6 +61,6 @@ export function lerConfig(): Config {
 
 export function gravarConfig(mudancas: Partial<Config>): Config {
 	const nova = validarConfig({ ...lerConfig(), ...mudancas });
-	fs.writeFileSync(arquivo(), JSON.stringify(nova, null, '\t'));
+	gravarInteiro(arquivo(), JSON.stringify(nova, null, '\t'));
 	return nova;
 }

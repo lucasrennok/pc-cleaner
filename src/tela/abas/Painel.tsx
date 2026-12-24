@@ -1,11 +1,12 @@
 import { FileText } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { plural, tamanho } from '../../compartilhado/formato.ts';
 import type { Disco } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
 import { Cabecalho } from '../componentes.tsx';
 import { useLoja, type Chave } from '../loja.tsx';
-import type { Aba } from '../App.tsx';
+import { PRIMEIRA, type Aba } from '../abas.ts';
+import { proximasAcoes, type ProximaAcao } from '../../compartilhado/proximas.ts';
 
 const TUDO: Chave[] = [
 	'limpeza',
@@ -21,6 +22,8 @@ const TUDO: Chave[] = [
 	'bloqueados',
 	'rede',
 	'atualizacoes',
+	'navegadores',
+	'usb',
 	'arquivos',
 ];
 
@@ -52,7 +55,7 @@ function ReguaDisco({ disco, limpavel, guardado }: { disco: Disco; limpavel: num
 }
 
 export function Painel({ irPara }: { irPara(aba: Aba): void }) {
-	const { estado, dados, analisar, avisar, lendo, progresso } = useLoja();
+	const { estado, dados, analisar, avisar, lendo, progresso, cofre, salvarConfig } = useLoja();
 	useEffect(() => void analisar('discos', 'backups'), [analisar]);
 
 	const seguros = dados.limpeza?.filter((i) => i.risco === 'seguro') ?? [];
@@ -61,7 +64,6 @@ export function Painel({ irPara }: { irPara(aba: Aba): void }) {
 	const guardadoEm = (letra: string) => dados.backups?.reduce((s, b) => s + (b.porDisco[letra] ?? 0), 0) ?? 0;
 	const semUso = dados.programas?.filter((p) => p.motivo.startsWith('Sem uso')).length;
 	const alertas = (dados.seguranca?.filter((s) => s.situacao === 'atencao').length ?? 0) + (dados.privacidade?.itens.length ?? 0);
-	const vencidos = dados.backups?.filter((b) => b.venceEm < Date.now()).length ?? 0;
 
 	const linhas: { aba: Aba; chave: Chave; nome: string; resumo: string | undefined }[] = [
 		{
@@ -148,8 +150,29 @@ export function Painel({ irPara }: { irPara(aba: Aba): void }) {
 			nome: 'Atualizações',
 			resumo: dados.atualizacoes && (importantes ? plural(importantes, 'importante', 'importantes') : 'Nenhuma importante'),
 		},
+		{
+			aba: 'navegadores',
+			chave: 'navegadores',
+			nome: 'Extensões dos navegadores',
+			resumo: dados.navegadores && plural(dados.navegadores.itens.length, 'extensão', 'extensões'),
+		},
+		{
+			aba: 'usb',
+			chave: 'usb',
+			nome: 'USB e pendrives',
+			resumo: dados.usb && plural(dados.usb.itens.filter((i) => i.ligado).length, 'aparelho ligado', 'aparelhos ligados'),
+		},
 		{ aba: 'vigia', chave: 'eventos', nome: 'Vigia', resumo: vigia ? 'Ligada, ao lado do relógio' : 'Desligada' },
 	);
+
+	const [todasAsAcoes, setTodasAsAcoes] = useState(false);
+	const ocupado = PRIMEIRA.some((c) => c !== 'discos' && c !== 'backups' && lendo.has(c));
+	const acoes = proximasAcoes({ ...dados, cofre, vigia });
+	const agir = (a: ProximaAcao) => {
+		if (a.faz === 'analisar') void analisar(...PRIMEIRA);
+		else if (a.faz === 'vigia') void salvarConfig({ vigia: true });
+		else irPara(a.faz.aba as Aba);
+	};
 
 	const gerar = async () => {
 		try {
@@ -169,6 +192,33 @@ export function Painel({ irPara }: { irPara(aba: Aba): void }) {
 					Gerar relatório
 				</button>
 			</Cabecalho>
+			<section className="proximas" aria-labelledby="agora">
+				<h2 id="agora">O que faço agora?</h2>
+				{ocupado && <p className="fraco">Analisando. {progresso}</p>}
+				{!acoes.length && <p>Nada pendente no que foi analisado. Pode fechar o app tranquilo.</p>}
+				<ol>
+					{acoes.slice(0, todasAsAcoes ? 99 : 3).map((a) => (
+						<li key={a.id} className={a.urgente ? 'urgente' : ''}>
+							<span>
+								<strong>{a.titulo}</strong>
+								<p>{a.porque}</p>
+							</span>
+							<button
+								className={a === acoes[0] ? 'botao principal' : 'botao'}
+								disabled={a.faz === 'analisar' && ocupado}
+								onClick={() => agir(a)}
+							>
+								{a.botao}
+							</button>
+						</li>
+					))}
+				</ol>
+				{acoes.length > 3 && (
+					<button className="ligacao" onClick={() => setTodasAsAcoes(!todasAsAcoes)}>
+						{todasAsAcoes ? 'Mostrar só as 3 primeiras' : `Mais ${acoes.length - 3}`}
+					</button>
+				)}
+			</section>
 			{dados.discos?.map((d) => (
 				<ReguaDisco key={d.letra} disco={d} limpavel={limpavelEm(d.letra)} guardado={guardadoEm(d.letra)} />
 			))}
@@ -180,30 +230,24 @@ export function Painel({ irPara }: { irPara(aba: Aba): void }) {
 				<i className="guardado" />
 				Guardado em backups
 			</p>
-			{vencidos > 0 && (
-				<div className="nota">
-					<p>{plural(vencidos, 'backup passou', 'backups passaram')} da validade. O espaço só é liberado quando eles forem excluídos.</p>
-					<button className="botao" onClick={() => irPara('backups')}>
-						Ver backups
-					</button>
-				</div>
+			{estado.config.modo === 'completo' && (
+				<table className="resumo">
+					<tbody>
+						{linhas.map((l) => (
+							<tr key={l.aba}>
+								<th scope="row">
+									<button className="ligacao" onClick={() => irPara(l.aba)}>
+										{l.nome}
+									</button>
+								</th>
+								<td className={l.resumo ? '' : 'fraco'}>
+									{lendo.has(l.chave) ? <span className="caminho">Analisando {progresso}</span> : (l.resumo ?? 'Ainda não analisado')}
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
 			)}
-			<table className="resumo">
-				<tbody>
-					{linhas.map((l) => (
-						<tr key={l.aba}>
-							<th scope="row">
-								<button className="ligacao" onClick={() => irPara(l.aba)}>
-									{l.nome}
-								</button>
-							</th>
-							<td className={l.resumo ? '' : 'fraco'}>
-								{lendo.has(l.chave) ? <span className="caminho">Analisando {progresso}</span> : (l.resumo ?? 'Ainda não analisado')}
-							</td>
-						</tr>
-					))}
-				</tbody>
-			</table>
 		</>
 	);
 }

@@ -25,7 +25,7 @@ else {
     Get-CimInstance Win32_SystemDriver | Where-Object { $_.State -eq 'Running' } | ForEach-Object {
         Juntar (Obter-Caminho ($_.PathName -replace '^\\SystemRoot', $env:SystemRoot -replace '^system32', "$env:SystemRoot\system32")) 'driver' $null }
     $desde = (Get-Date).AddDays(-30)
-    $lugares = @(@("$HOME\Downloads", 2), @("$HOME\Desktop", 0), @($env:TEMP, 1), @($env:APPDATA, 0), @($env:LOCALAPPDATA, 0), @($env:PUBLIC, 2), @($env:ProgramData, 0))
+    $lugares = @(@($(if ($e.baixados) { $e.baixados } else { "$HOME\Downloads" }), 2), @($(if ($e.mesa) { $e.mesa } else { "$HOME\Desktop" }), 0), @($(if ($e.temp) { $e.temp } else { $env:TEMP }), 1), @($env:APPDATA, 0), @($env:LOCALAPPDATA, 0), @($env:PUBLIC, 2), @($env:ProgramData, 0))
     foreach ($l in $lugares) {
         Get-ChildItem -LiteralPath $l[0] -File -Recurse -Depth $l[1] -Force | Where-Object { $perigosas -contains $_.Extension -and $_.CreationTime -gt $desde } |
             Select-Object -First 200 | ForEach-Object { Juntar $_.FullName 'recente' $null }

@@ -1,7 +1,7 @@
 import type { AcaoPrograma, Config, EstadoJogo, NovoEvento, Jogo, ProgramaPesado } from '../compartilhado/tipos.ts';
-import { definicao, existe, estaPronto, inverso, operacoes, opValida, type EstadoWindows, type Op } from './ajustes.ts';
+import { DEFINICOES, definicao, existe, estaPronto, inverso, operacoes, opValida, type EstadoWindows, type Op } from './ajustes.ts';
 import { guardado, objeto, textos } from './guardar.ts';
-import { ehJogo, nomeDoJogo, podeSerJogo } from './jogos.ts';
+import { ehJogo, motivoIntocavel, nomeDoJogo, podeSerJogo } from './jogos.ts';
 import { registrarErro, textoDoErro } from './log.ts';
 
 // Poupa recursos durante um jogo e devolve tudo depois. O que foi mudado é gravado antes, para voltar
@@ -67,7 +67,11 @@ const listaDe = (v: unknown) => (Array.isArray(v) ? (v as unknown[]) : []);
 const validarPreferencias = (bruto: unknown): Preferencias => {
 	const p = objeto(bruto);
 	return {
-		ajustes: bruto === null ? ['gravacao', 'energia', 'servico-update', 'notificacoes'] : textos(p.ajustes),
+		ajustes:
+			bruto === null
+				? ['gravacao', 'energia', 'servico-update', 'notificacoes']
+				: // Um ajuste que saiu do app em outra versão não pode impedir o modo jogo de ligar.
+					textos(p.ajustes).filter((id) => DEFINICOES.some((d) => d.id === id)),
 		programas: listaDe(p.programas).flatMap((x) => {
 			const acao = objeto(x).acao;
 			return acao === 'fechar' || acao === 'prioridade' ? jogoValido(x).map((j) => ({ ...j, acao })) : [];
@@ -167,7 +171,10 @@ export function criarModoJogo(f: FerramentasJogo) {
 				escolhidos.push({ nome: d.nome, ops });
 			}
 			// Nunca fecha o próprio jogo, mesmo que alguém o tenha posto na lista.
-			const regras = prefs.programas.filter((p) => p.caminho.toLowerCase() !== nova.jogo?.caminho.toLowerCase());
+			// O arquivo de preferências pode ter sido mudado por fora, então o essencial é conferido de novo.
+			const regras = prefs.programas.filter(
+				(p) => p.caminho.toLowerCase() !== nova.jogo?.caminho.toLowerCase() && !motivoIntocavel(p.caminho),
+			);
 			const fechar = regras.filter((p) => p.acao === 'fechar');
 			const baixar = regras.filter((p) => p.acao === 'prioridade').map((p) => p.caminho);
 			nova.baixados = baixar;
@@ -316,17 +323,19 @@ export function criarModoJogo(f: FerramentasJogo) {
 			return estado();
 		},
 		/** Ao abrir o app: termina de devolver o que ficou de uma sessão interrompida. */
-		async recuperar() {
-			const s = arqSessao.ler();
-			if (!s) return;
-			// Programas não reabrem: depois de reiniciar o PC, a pessoa já abriu o que queria.
-			const falhas = await desfazer({ ...s, fechados: [] }).catch((e: unknown) => [textoDoErro(e)]);
-			if (falhas.length && !f.administrador) {
-				f.notificar('Modo jogo não foi desfeito por completo', 'Abra o PC Cleaner como administrador para terminar.');
-				return;
-			}
-			arqSessao.apagar();
-		},
+		recuperar: () =>
+			// Na mesma fila de ligar e desligar, para não desfazer nem apagar uma sessão nova.
+			emFila(async () => {
+				const s = sessao ? null : arqSessao.ler();
+				if (!s) return;
+				// Programas não reabrem: depois de reiniciar o PC, a pessoa já abriu o que queria.
+				const falhas = await desfazer({ ...s, fechados: [] }).catch((e: unknown) => [textoDoErro(e)]);
+				if (falhas.length && !f.administrador) {
+					f.notificar('Modo jogo não foi desfeito por completo', 'Abra o PC Cleaner como administrador para terminar.');
+					return;
+				}
+				arqSessao.apagar();
+			}),
 	};
 }
 

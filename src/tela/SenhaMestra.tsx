@@ -1,7 +1,8 @@
 import { Eye, EyeOff, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api } from './api.ts';
-import { Janela } from './componentes.tsx';
+import { plural } from '../compartilhado/formato.ts';
+import { Dialogo, Janela } from './componentes.tsx';
 import { useLoja } from './loja.tsx';
 
 /** Campo de senha com o botão de mostrar. */
@@ -40,7 +41,7 @@ export function CampoSenha({
 }
 
 /** Primeira abertura: mostra o código gerado e só guarda depois de a pessoa provar que anotou. */
-export function CriarSenhaMestra({ aoFechar }: { aoFechar(): void }) {
+export function CriarSenhaMestra({ aoFechar, passo }: { aoFechar(): void; passo?: string }) {
 	const { mudarCofre } = useLoja();
 	const [codigo, setCodigo] = useState('');
 	const [conferindo, setConferindo] = useState(false);
@@ -65,6 +66,7 @@ export function CriarSenhaMestra({ aoFechar }: { aoFechar(): void }) {
 		<Janela titulo={conferindo ? 'Confira o papel' : 'Anote a sua senha mestra'} aoFechar={aoFechar}>
 			{!conferindo ? (
 				<div className="dialogo-corpo">
+					{passo && <p className="fraco">{passo}</p>}
 					<p>Ela abre o gerenciador de senhas e libera os controles do hardware. Foi sorteada agora, só para você.</p>
 					<p className="codigo">{codigo || '...'}</p>
 					<p>
@@ -283,6 +285,7 @@ export function CofresAntigos({ aoRecuperar }: { aoRecuperar(): void }) {
 	const [abrindo, setAbrindo] = useState('');
 	const [senha, setSenha] = useState('');
 	const [erro, setErro] = useState('');
+	const [apagando, setApagando] = useState('');
 	if (!cofre?.antigos.length) return null;
 	const dia = (ms: number) => new Date(ms).toLocaleDateString('pt-BR');
 	const recuperar = async (e: FormEvent) => {
@@ -292,7 +295,7 @@ export function CofresAntigos({ aoRecuperar }: { aoRecuperar(): void }) {
 			mudarCofre(await api.estadoCofre());
 			avisar({
 				tipo: 'certo',
-				titulo: `${novas} contas recuperadas do cofre antigo`,
+				titulo: `${plural(novas, 'conta recuperada', 'contas recuperadas')} do cofre antigo`,
 				linhas: ['As que já estavam aqui não foram repetidas.'],
 			});
 			setAbrindo('');
@@ -314,11 +317,22 @@ export function CofresAntigos({ aoRecuperar }: { aoRecuperar(): void }) {
 					<button className="botao" onClick={() => setAbrindo(a.id)}>
 						Recuperar contas
 					</button>
-					<button className="botao" onClick={() => void api.apagarCofreAntigo(a.id).then(mudarCofre, (x: Error) => setErro(x.message))}>
+					<button className="botao" onClick={() => setApagando(a.id)}>
 						Apagar agora
 					</button>
 				</div>
 			))}
+			{apagando && (
+				<Dialogo
+					titulo="Apagar o cofre antigo?"
+					confirmar="Apagar de vez"
+					perigoso
+					aoFechar={() => setApagando('')}
+					aoConfirmar={() => void api.apagarCofreAntigo(apagando).then(mudarCofre)}
+				>
+					<p>As contas que estão nele somem para sempre, mesmo se você lembrar a senha depois. As de agora não mudam.</p>
+				</Dialogo>
+			)}
 			{abrindo && (
 				<Janela titulo="Recuperar o cofre antigo" aoFechar={() => (setAbrindo(''), setErro(''))}>
 					<form className="dialogo-corpo" onSubmit={(e) => void recuperar(e)}>

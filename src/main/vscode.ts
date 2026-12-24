@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Extensao } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
 import { noTrabalhador, rodar } from './executar.ts';
+import { Esperado } from './log.ts';
 import { ID_EXTENSAO } from './extensoes-lidas.ts';
 import { avaliarExtensao, consultarLoja, type Consulta } from './loja-vscode.ts';
 
@@ -23,11 +24,17 @@ export async function analisarExtensoes(avisar: (texto: string) => void, aoFalha
 	});
 }
 
+let administrador = false;
+export const vscodeComoAdministrador = (sim: boolean) => (administrador = sim);
+
 function comandoCode(): string {
 	const achado = [path.join(pastas.local, 'Programs'), pastas.programas]
 		.map((p) => path.join(p, 'Microsoft VS Code', 'bin', 'code.cmd'))
 		.find((p) => fs.existsSync(p));
 	if (!achado) throw new Error('Não encontrei o VS Code neste PC');
+	// Como administrador, o app não roda o que fica em uma pasta que qualquer programa consegue mudar.
+	if (administrador && achado.toLowerCase().startsWith(pastas.local.toLowerCase()))
+		throw new Esperado('O VS Code está instalado só para a sua conta. Abra o PC Cleaner sem administrador para mexer nas extensões.');
 	return achado;
 }
 

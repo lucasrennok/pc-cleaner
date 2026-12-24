@@ -41,8 +41,10 @@ import { registrarErro, registrarInfo, textoDoErro } from './log.ts';
 import { criarMedidor } from './medidor.ts';
 import { criarModoJogo, type Frente, type RespostaProgramas } from './modo-jogo.ts';
 import { criarPlacaJogo } from './placa-jogo.ts';
+import { caminhoDoWinget } from './winget.ts';
 import { problemasDoPc, type ExtraDoPc } from './problemas.ts';
 import type { Analises } from './relatorio.ts';
+import { lerBytes } from './resposta.ts';
 import type { Exclusivo } from './travas.ts';
 
 export interface ContextoDesempenho {
@@ -56,6 +58,7 @@ export interface ContextoDesempenho {
 	notificar(titulo: string, texto: string): void;
 	anotar(e: NovoEvento): void;
 	analises: Analises;
+	pontoDeRestauracao(): Promise<string[]>;
 }
 
 const lista = <T>(v: T[] | T | null | undefined): T[] => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]);
@@ -185,7 +188,7 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 		baixar: async (url) => {
 			const r = await fetch(url, { signal: AbortSignal.timeout(60_000) });
 			if (!r.ok) throw new Error(`O GitHub respondeu ${r.status} ao baixar o medidor`);
-			return Buffer.from(await r.arrayBuffer());
+			return lerBytes(r);
 		},
 		rodar,
 		anotar: ctx.anotar,
@@ -200,18 +203,22 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 	function ajustarDetector() {
 		const ligar = ctx.config().detectarJogos;
 		if (ligar && !observador) {
-			observador = conversar(
+			const este: Conversa = conversar(
 				'jogo',
 				(l) => jogo.frente(l as Frente),
 				() => {
+					// Desligado e ligado de novo em seguida, já há outro no lugar, e este só terminou de fechar.
+					if (observador !== este) return;
 					observador = null;
 					// Tenta de novo algumas vezes, sem insistir para sempre em um PC que não deixa.
 					if (ctx.config().detectarJogos && ++quedas <= 3) setTimeout(ajustarDetector, 30_000);
 				},
 			);
+			observador = este;
 		} else if (!ligar && observador) {
-			void observador.fechar();
+			const antigo = observador;
 			observador = null;
+			void antigo.fechar();
 			quedas = 0;
 		}
 		// O prazo do modo jogo vale mesmo sem o detector.
@@ -294,6 +301,8 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 			if (d.precisaAdmin && !ctx.administrador) throw new Error('Este ajuste precisa do app aberto como administrador');
 			const guardados = originais.ler();
 			let ops: Op[];
+			let novo = false;
+			let ponto: string[] = [];
 			if (acao === 'voltar') {
 				if (!guardados[id]) throw new Error('O app não mudou este ajuste');
 				ops = guardados[id];
@@ -302,13 +311,16 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 				const w = await lerWindows();
 				if (!existe(d, w)) throw new Error('Este PC não tem este ajuste');
 				ops = operacoes(d, w, true);
+				if (d.precisaAdmin) ponto = await ctx.pontoDeRestauracao();
 				// Guarda o valor antigo antes de mudar. Se já havia um guardado, ele é o original de verdade.
+				novo = !(id in guardados);
 				guardados[id] ??= inverso(ops, w);
 				originais.gravar(guardados);
 			}
 			const r = await aplicar(ops);
 			const erros = ops.map((_o, i) => r[i]).filter((x) => !x?.ok);
-			if (acao === 'voltar' && !erros.length) {
+			// Voltou por completo, ou nem chegou a mudar: não há o que desfazer depois.
+			if ((acao === 'voltar' && !erros.length) || (novo && erros.length === ops.length)) {
 				delete guardados[id];
 				originais.gravar(guardados);
 			}
@@ -322,7 +334,7 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 			return {
 				...vazio(),
 				feitos: erros.length === ops.length ? 0 : 1,
-				avisos: [...erros.map((e) => e?.erro ?? 'Sem resposta'), ...(d.reiniciar ? ['Reinicie o PC para valer.'] : [])],
+				avisos: [...ponto, ...erros.map((e) => e?.erro ?? 'Sem resposta'), ...(d.reiniciar ? ['Reinicie o PC para valer.'] : [])],
 			};
 		});
 
@@ -346,7 +358,7 @@ export function criarDesempenho(ctx: ContextoDesempenho) {
 	const instalarComponentes = (ids: string[]) =>
 		ctx.exclusivo('instalação de componentes', ['programas'], async () => {
 			const r = vazio();
-			const winget = path.join(pastas.local, 'Microsoft', 'WindowsApps', 'winget.exe');
+			const winget = caminhoDoWinget(ctx.administrador);
 			for (const id of ids) {
 				const p = PACOTES.find((x) => x.id === id);
 				if (!p) throw new Error('Componente desconhecido');

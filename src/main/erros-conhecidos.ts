@@ -60,7 +60,9 @@ const CONHECIDOS: [RegExp, string, string][] = [
 	[/fetch failed/i, 'Não consegui falar com o site', 'Confira a internet e tente de novo'],
 ];
 
-export function explicar(texto: string): Explicacao | null {
+export function explicar(bruto: string): Explicacao | null {
+	// As linhas de onde o erro aconteceu têm números que podem coincidir com um código, como main.mjs:12:1618.
+	const texto = bruto.replace(/^\s+at .*$/gm, '');
 	for (const [re, titulo, dica] of CONHECIDOS) {
 		const m = re.exec(texto);
 		if (m) return { titulo, dica, codigo: /^(0x|E[A-Z]+$|-?\d+$)/.test(m[0]) ? m[0] : '' };

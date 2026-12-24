@@ -46,6 +46,8 @@ Ventoinha, limite e teste exigem administrador e a senha mestra.
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Senhas       | Guarda contas criptografadas, gera senhas, avisa das fracas, repetidas e vazadas, importa do navegador, salva e abre cópias                                                                                 |
 | Segurança    | Mostra controle remoto, vigilância, mineração, filtros de teclado e quem usou câmera e microfone. Confere antivírus, firewall, UAC, acesso remoto, arquivo hosts, proxy, certificados, portas e mais. Só lê |
+| Navegadores  | Extensões de cada navegador, o que conseguem ver e quais não vieram da loja. Só lê, e ensina a tirar                                                                                                        |
+| USB          | O que está ligado, o que já passou e o que é novo. Trava pendrive novo até você permitir                                                                                                                    |
 | Ameaças      | Procura sinais de vírus e rootkits, isola arquivos, marca falso positivo, pede uma verificação ao antivírus e consulta o VirusTotal pelo código do arquivo                                                  |
 | Firewall     | Regras de cada programa, com o que merece atenção. Liga, desliga, limita à rede privada, mostra quem foi bloqueado e quem o Windows barrou                                                                  |
 | Rede         | Estabilidade, quem usa a internet, sinais de ataque, bloqueio de endereço, corte da internet de um programa e blindagem                                                                                     |
@@ -101,6 +103,65 @@ Na primeira vez, o app anota o código SHA-256 de cada arquivo. Depois, compara.
 
 Ninguém consegue recuperar a senha. **Esqueci a senha mestra** começa um gerenciador vazio, só com o app aberto como administrador e com a palavra APAGAR digitada. O cofre antigo fica guardado por 30 dias, ainda trancado, e volta se você lembrar a senha dele.
 
+### Cópia automática das senhas
+
+- Na aba Senhas, escolha uma pasta em outro disco ou pendrive. A cada mudança o app guarda uma cópia, e ficam as 10 últimas.
+- Sem o pendrive, o app tenta de novo sozinho e avisa depois de 3 dias.
+- Trocar a senha mestra apaga as cópias que abriam com a antiga.
+
+### Códigos de recuperação
+
+- São os que o site dá para entrar sem o celular. Cole a lista, e marque cada um que usar: ele fica riscado.
+- Ficam no mesmo cofre das senhas e vão junto nas cópias.
+- Os números que mudam a cada 30 segundos não ficam aqui. Se ficassem, quem abrisse o cofre teria as duas chaves. Use um app no celular, como Google Authenticator, Microsoft Authenticator, 2FAS ou Ente Auth.
+
+### Extensões do navegador
+
+| Etiqueta   | Quer dizer                                                                     |
+| ---------- | ------------------------------------------------------------------------------ |
+| Estranha   | Não veio da loja e lê o que você faz nos sites, ou foi imposta por um programa |
+| Confira    | Não veio da loja, mas pode pouco                                               |
+| Pode muito | Veio da loja e vê todos os sites. É comum em bloqueador de anúncio             |
+| Pode pouco | Veio da loja e pede pouco                                                      |
+
+O app não lê histórico, senhas nem favoritos. Com a Vigia ligada, avisa quando aparece uma extensão nova.
+
+### USB e pendrives
+
+| O que foi ligado | Sem administrador | Com administrador                            |
+| ---------------- | ----------------- | -------------------------------------------- |
+| Pendrive novo    | Avisa             | Avisa e trava até você clicar em Desbloquear |
+| Teclado ou mouse | Avisa             | Avisa. Nunca trava                           |
+| Já confiável     | Nada              | Nada                                         |
+
+- O aviso e a trava precisam da Vigia ligada. O que já estava ligado na primeira vez conta como seu.
+- Teclado que também se diz pendrive ou placa de rede, ou feito com placa programável, aparece como suspeito. É assim que funciona um pendrive que digita comandos sozinho.
+- Um teclado falso digita em segundos. O aviso ajuda a perceber, mas não impede.
+- O Windows pode abrir o pendrive por um instante antes da trava. Por isso o app também confere se a reprodução automática está desligada.
+- Ao sair do app, tudo o que ele travou é solto.
+
+### Suporte do Windows
+
+A aba Segurança diz até quando a sua versão recebe correções. No Windows 10, elas acabaram em 14/10/2025, e só continuam, até 12/10/2027, para quem se inscreveu no ESU. O app confere a inscrição.
+
+### Criptografia do disco
+
+O PC Cleaner não faz BitLocker. As desvantagens pesaram: quem perde a chave de recuperação perde os arquivos, e o disco pode ficar mais lento. Se quiser criptografar o disco, há outras opções no mercado.
+
+### Modo simples, busca e temas
+
+- O **modo simples** mostra só as abas do dia a dia. As outras continuam na busca. Quem já usava o app continua com tudo à vista.
+- **Ctrl K** procura pelo que você quer fazer, como "senha" ou "pendrive".
+- Temas claro, escuro, igual ao do Windows e alto contraste, com cinco cores de destaque.
+
+### Ponto de restauração
+
+- Antes de mexer no registro ou em um ajuste do sistema, o app pede um ponto ao Windows, além do backup dele. Precisa de administrador e da Proteção do Sistema ligada. O Windows cria no máximo um por dia.
+
+### Tamanho do texto
+
+- De 90% a 150% nas Configurações, ou com Ctrl e as teclas + e -. Ctrl 0 volta ao normal.
+
 ### Medidor de FPS
 
 - Vem desligado. Usa o PresentMon, da Intel, que lê os avisos do Windows e não entra no jogo.
@@ -145,6 +206,8 @@ Cada página aberta fica anotada em `logs.txt`. Se lá aparece uma vez e o naveg
 
 A exceção vale para o conteúdo exato do arquivo e para os sinais que você viu. Se o arquivo for trocado, ou se surgir outro sinal, ele volta para a lista. Por isso, um rootkit não se esconde atrás de um nome já aceito.
 
+Só vale o que você marcou no app. Se um programa escrever na lista por conta própria, o item é recusado e aparece como suspeito, com o caminho e se há um programa com esse nome em execução. Os itens de antes da versão 0.8 pedem a sua confirmação uma vez.
+
 ### Endereços bloqueados
 
 Quem a Vigia ou você barrar aparece na aba Firewall. **Liberar** solta. **Foi engano** solta e impede que a Vigia barre de novo. O endereço continua na lista por 30 dias, para dar para bloquear outra vez.
@@ -159,6 +222,11 @@ Quem a Vigia ou você barrar aparece na aba Firewall. **Liberar** solta. **Foi e
 - E-mail em vazamento novo, uma vez por semana.
 - Internet instável e sinais de ataque. Se você ligar, bloqueia a origem por 1 hora.
 - Atualização importante pendente.
+- Pendrive, teclado ou outro aparelho novo no USB, e extensão nova no navegador.
+- Algo que tentou entrar sozinho na lista de falsos positivos.
+- Disco que avisou que vai falhar, SSD com 80% ou mais da vida útil gasta e erros de leitura aumentando.
+
+As verificações diárias e semanais lembram quando rodaram, mesmo que o app feche. Aparelhos novos só são procurados nas redes onde você já procurou, para o app não sair perguntando no Wi-Fi da faculdade ou do trabalho.
 
 ## Segundo plano
 

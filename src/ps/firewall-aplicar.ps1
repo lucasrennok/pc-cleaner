@@ -4,18 +4,18 @@ param([string]$Entrada, [string]$Saida)
 $e = Ler-Entrada $Entrada
 function Aplicar($i) {
     switch ($i.acao) {
-        'ligar' { Set-NetFirewallRule -Name $i.nome -Enabled True -ErrorAction Stop }
-        'desligar' { Set-NetFirewallRule -Name $i.nome -Enabled False -ErrorAction Stop }
+        'ligar' { Achar-Regra $i.nome | Set-NetFirewallRule -Enabled True -ErrorAction Stop }
+        'desligar' { Achar-Regra $i.nome | Set-NetFirewallRule -Enabled False -ErrorAction Stop }
         # A regra continua valendo em casa e na empresa, mas nao em Wi-Fi de rua
-        'privada' { Set-NetFirewallRule -Name $i.nome -Profile 'Domain, Private' -ErrorAction Stop }
-        'todas' { Set-NetFirewallRule -Name $i.nome -Profile Any -ErrorAction Stop }
+        'privada' { Achar-Regra $i.nome | Set-NetFirewallRule -Profile 'Domain, Private' -ErrorAction Stop }
+        'todas' { Achar-Regra $i.nome | Set-NetFirewallRule -Profile Any -ErrorAction Stop }
         'perfil' {
             if ($i.perfil -notin 'Domain', 'Private', 'Public') { throw 'Rede desconhecida' }
             Set-NetFirewallProfile -Name $i.perfil -Enabled $(if ($i.ligar) { 'True' } else { 'False' }) -ErrorAction Stop
         }
         'apagar' {
             if ($i.nome -notlike 'PCCleaner-*') { throw 'So as regras criadas pelo app podem ser apagadas' }
-            Remove-NetFirewallRule -Name $i.nome -ErrorAction Stop
+            Achar-Regra $i.nome | Remove-NetFirewallRule -ErrorAction Stop
         }
         'bloquearPrograma' {
             if (-not [IO.File]::Exists($i.caminho)) { throw 'O programa nao existe' }
@@ -28,7 +28,7 @@ function Aplicar($i) {
         'liberarPrograma' {
             foreach ($n in @($i.nomes)) {
                 if ($n -notlike 'PCCleaner-*') { throw 'So as regras criadas pelo app podem ser apagadas' }
-                Remove-NetFirewallRule -Name $n -ErrorAction Stop
+                Achar-Regra $n | Remove-NetFirewallRule -ErrorAction Stop
             }
         }
         'bloquearIp' {

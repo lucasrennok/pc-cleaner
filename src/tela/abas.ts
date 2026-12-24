@@ -1,0 +1,57 @@
+import {
+	AppWindow,
+	Archive,
+	TriangleAlert,
+	Bug,
+	Cpu,
+	Gamepad2,
+	KeyRound,
+	Thermometer,
+	CircleArrowUp,
+	Brush,
+	Eye,
+	FileCheck,
+	Gauge,
+	Globe,
+	HardDrive,
+	ListX,
+	Power,
+	Puzzle,
+	Settings,
+	ShieldCheck,
+	BrickWallShield,
+	Usb,
+	Wifi,
+	type LucideIcon,
+} from 'lucide-react';
+import type { Chave } from './loja.tsx';
+
+export const ABAS = {
+	painel: ['Painel', Gauge],
+	limpeza: ['Limpeza', Brush],
+	programas: ['Programas', AppWindow],
+	inicializacao: ['Inicialização', Power],
+	extensoes: ['Extensões', Puzzle],
+	arquivos: ['Discos', HardDrive],
+	registro: ['Registro', ListX],
+	otimizacao: ['Otimização', Gamepad2],
+	temperaturas: ['Temperaturas', Thermometer],
+	hardware: ['Dados do PC', Cpu],
+	seguranca: ['Segurança', ShieldCheck],
+	ameacas: ['Ameaças', Bug],
+	navegadores: ['Navegadores', Globe],
+	usb: ['USB e pendrives', Usb],
+	integridade: ['Integridade', FileCheck],
+	firewall: ['Firewall', BrickWallShield],
+	rede: ['Rede', Wifi],
+	atualizacoes: ['Atualizações', CircleArrowUp],
+	vigia: ['Vigia', Eye],
+	senhas: ['Senhas', KeyRound],
+	backups: ['Backups', Archive],
+	configuracoes: ['Configurações', Settings],
+	erros: ['Erros', TriangleAlert],
+} as const satisfies Record<string, readonly [string, LucideIcon]>;
+export type Aba = keyof typeof ABAS;
+
+/** A primeira análise: o que mais importa e termina logo. */
+export const PRIMEIRA: Chave[] = ['discos', 'limpeza', 'seguranca', 'backups', 'navegadores', 'excecoes'];

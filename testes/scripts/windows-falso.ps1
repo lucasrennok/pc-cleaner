@@ -16,6 +16,8 @@ function global:Objeto-Chave($c) {
     $o | Add-Member ScriptMethod GetValueKind { param($n) if ($this.Dados[$n] -is [string]) { 'String' } else { 'DWord' } }
     $o
 }
+# No Linux o de verdade troca as barras
+function global:Split-Path { param($Path, [switch]$Leaf) $i = $Path.LastIndexOfAny('\/'.ToCharArray()); if ($Leaf) { $Path.Substring($i + 1) } elseif ($i -gt 0) { $Path.Substring(0, $i) } else { '' } }
 function global:Get-Item { param($Path, $LiteralPath, $ErrorAction) $c = Chave $(if ($LiteralPath) { $LiteralPath } else { $Path }); if ($global:W.registro.ContainsKey($c)) { Objeto-Chave $c } elseif ("$ErrorAction" -eq 'Stop') { throw "Nao existe: $c" } }
 function global:Get-ChildItem { param($Path, $LiteralPath, [switch]$File, [switch]$Recurse, $Depth, [switch]$Force)
     $c = Chave $(if ($LiteralPath) { $LiteralPath } else { $Path })
@@ -29,7 +31,12 @@ function global:Get-ItemProperty { param($Path, $LiteralPath, $Name) $c = Chave 
 function global:New-ItemProperty { param($Path, $LiteralPath, $Name, $Value, $PropertyType, [switch]$Force, $ErrorAction)
     if ($LiteralPath -like 'HKLM:*' -and $global:W.semAdmin) { throw 'Acesso negado' }; $global:W.registro[$LiteralPath][$Name] = $Value }
 function global:Set-ItemProperty { param($Path, $LiteralPath, $Name, $Value, $Type, $ErrorAction) $global:W.registro[$(if ($LiteralPath) { $LiteralPath } else { $Path })][$Name] = $Value }
-function global:Remove-ItemProperty { param($LiteralPath, $Name, $ErrorAction) if ($global:W.registro.ContainsKey($LiteralPath)) { $global:W.registro[$LiteralPath].Remove($Name) } }
+# Como no Windows: com -LiteralPath, o nome vale ao pe da letra. Sem ele, * ? e [ ] levam todos os que baterem.
+function global:Remove-ItemProperty { [CmdletBinding()]param($Path, $LiteralPath, $Name)
+    $d = $global:W.registro[$(if ($LiteralPath) { $LiteralPath } else { $Path })]
+    $achados = @(if ($d) { $d.Keys | Where-Object { if ($LiteralPath) { $_ -eq $Name } else { $_ -like $Name } } })
+    if (-not $achados.Count) { Write-Error "A propriedade $Name nao existe"; return }
+    foreach ($k in $achados) { $d.Remove($k) } }
 function global:reg.exe { Anotar "reg $($args[0])"; if ($args[0] -eq 'export') { [IO.File]::WriteAllText($args[2], "Windows Registry Editor Version 5.00`r`n`r`n[$($args[1] -replace '^HKLM', 'HKEY_LOCAL_MACHINE' -replace '^HKCU', 'HKEY_CURRENT_USER')]`r`n") }; $global:LASTEXITCODE = 0 }
 
 # ---------- Servicos e firewall ----------
@@ -38,9 +45,9 @@ function global:Set-Service { param($Name, $StartupType, $ErrorAction) $global:W
 function global:Start-Service { param($Name, $ErrorAction) $global:W.servicos[$Name].rodando = $true }
 function global:Stop-Service { param($Name, [switch]$Force, $ErrorAction) $global:W.servicos[$Name].rodando = $false }
 function global:New-NetFirewallRule { param($Name, $DisplayName, $Program, $RemoteAddress, $Direction, $Action, $ErrorAction) $global:W.regras[$Name] = @{ DisplayName = $DisplayName; alvo = "$Program$RemoteAddress"; Direction = $Direction; Action = $Action } }
-function global:Get-NetFirewallRule { param($Name, $ErrorAction) foreach ($k in @($global:W.regras.Keys)) { if ($k -like $Name) { [pscustomobject]@{ Name = $k; DisplayName = $global:W.regras[$k].DisplayName } } } }
-function global:Remove-NetFirewallRule { param($Name, [Parameter(ValueFromPipeline)]$InputObject) process { $n = $(if ($InputObject) { $InputObject.Name } else { $Name }); if (-not $global:W.regras.ContainsKey($n)) { throw 'Regra nao encontrada' }; $global:W.regras.Remove($n) } }
-function global:Set-NetFirewallRule { param($Name, $Enabled, $Profile, $ErrorAction) if (-not $global:W.regras.ContainsKey($Name)) { throw 'Regra nao encontrada' }; if ($Enabled) { $global:W.regras[$Name].Enabled = "$Enabled" }; if ($Profile) { $global:W.regras[$Name].Profile = "$Profile" } }
+function global:Get-NetFirewallRule { param($Name, $ErrorAction) foreach ($k in @($global:W.regras.Keys)) { if (-not $Name -or $k -like $Name) { [pscustomobject]@{ Name = $k; DisplayName = $global:W.regras[$k].DisplayName } } } }
+function global:Remove-NetFirewallRule { param($Name, [Parameter(ValueFromPipeline)]$InputObject) process { if ($InputObject) { $global:W.regras.Remove($InputObject.Name) } else { foreach ($k in @($global:W.regras.Keys)) { if ($k -like $Name) { $global:W.regras.Remove($k) } } } } }
+function global:Set-NetFirewallRule { param($Name, [Parameter(ValueFromPipeline)]$InputObject, $Enabled, $Profile) process { $r = $global:W.regras[$(if ($InputObject) { $InputObject.Name } else { $Name })]; if (-not $r) { throw 'Regra nao encontrada' }; if ($Enabled) { $r.Enabled = "$Enabled" }; if ($Profile) { $r.Profile = "$Profile" } } }
 function global:Set-NetFirewallProfile { param([switch]$All, $Name, $Enabled, $AllowInboundRules, $LogBlocked, $ErrorAction) Anotar "perfil$(if ($Name) { " $Name" }) Enabled=$Enabled AllowInboundRules=$AllowInboundRules LogBlocked=$LogBlocked" }
 
 # ---------- Consultas ----------
@@ -49,6 +56,12 @@ function global:Get-Process { foreach ($x in @($global:W.processos)) { if ($x) {
 function global:Get-NetTCPConnection { param($State, $ErrorAction) }
 function global:Get-NetAdapter { param([switch]$Physical) foreach ($x in @($global:W.placas)) { if ($x) { [pscustomobject]$x } } }
 function global:Get-PhysicalDisk { foreach ($x in @($global:W.discos)) { if ($x) { [pscustomobject]$x } } }
+function global:Get-StorageReliabilityCounter { param([Parameter(ValueFromPipeline)]$InputObject) process { $InputObject.contador } }
+function global:Get-ComputerRestorePoint { foreach ($x in @($global:W.pontos)) { if ($x) { [pscustomobject]@{ CreationTime = $x } } } }
+function global:Checkpoint-Computer { param($Description, $RestorePointType, $WarningAction, $ErrorAction) Anotar "ponto $Description"
+    if ($global:W.semRestauracao -eq 'erro') { throw 'Servico desligado' }; if (-not $global:W.semRestauracao) { $global:W.pontos = @([datetime]::UtcNow.ToString('yyyyMMddHHmmss') + '.000000-000') } }
+function global:Disable-PnpDevice { param($InstanceId, [switch]$Confirm, $ErrorAction) Anotar "desligou $InstanceId" }
+function global:Enable-PnpDevice { param($InstanceId, [switch]$Confirm, $ErrorAction) Anotar "ligou $InstanceId" }
 function global:Get-Partition { foreach ($x in @($global:W.particoes)) { if ($x) { [pscustomobject]$x } } }
 function global:Mudar-Recurso($n, $v) { foreach ($x in @($global:W.cim.Win32_OptionalFeature)) { if ($x.Name -eq $n) { $x.InstallState = $v } } }
 function global:Enable-WindowsOptionalFeature { param([switch]$Online, $FeatureName, [switch]$All, [switch]$NoRestart, $WarningAction, $ErrorAction) Mudar-Recurso $FeatureName 1 }

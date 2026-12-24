@@ -12,9 +12,11 @@ import type {
 	ResultadoCopia,
 	SenhaNova,
 } from '../compartilhado/tipos.ts';
+import { diaDe } from '../compartilhado/formato.ts';
 import { pastas } from './caminhos.ts';
 import { criarCofre, gerarSenha } from './cofre.ts';
 import { enviarTexto } from './conversa.ts';
+import { criarCopiaAutomatica } from './copia-automatica.ts';
 import { lerAte } from './guardar.ts';
 import { lerContas } from './importar-senhas.ts';
 import { Esperado, registrarErro } from './log.ts';
@@ -48,11 +50,26 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 		undefined,
 		undefined,
 		() => ajustarCaptura(),
+		// Depois, para salvar uma senha nunca esperar por um pendrive lento.
+		() => setImmediate(() => copias.conferir()),
 	);
+	const copias = criarCopiaAutomatica({
+		arquivo: cofre.arquivo,
+		escolherPasta: async () => {
+			const opcoes = {
+				title: 'Escolher onde guardar a cópia das senhas',
+				properties: ['openDirectory' as const, 'createDirectory' as const],
+			};
+			const j = ctx.janela();
+			const { filePaths } = j ? await dialog.showOpenDialog(j, opcoes) : await dialog.showOpenDialog(opcoes);
+			return filePaths[0] ?? null;
+		},
+		anotar: ctx.anotar,
+	});
 	const termica = criarTermica({ ...ctx.hardware, exigirSenha: cofre.exigir, notificar: ctx.notificar, anotar: ctx.anotar });
 	let limpar: NodeJS.Timeout | null = null;
 	let copiada = '';
-	let importado: string | null = null;
+	let importado: { arquivo: string; ino: bigint } | null = null;
 	const vezes = (senha: string) => vezesVazada(senha, ctx.buscar);
 
 	async function limparCopia() {
@@ -111,7 +128,21 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 			cofre.trancar();
 			return cofre.estado();
 		},
-		trocarSenhaMestra: (nova: string, repetida: string) => cofre.trocar(String(nova), String(repetida)),
+		trocarSenhaMestra: async (nova: string, repetida: string) => {
+			const antes = copias.dono();
+			const e = await cofre.trocar(String(nova), String(repetida));
+			copias.trocouSenha(antes);
+			return e;
+		},
+		copiaAutomatica: async () => copias.estado(),
+		ligarCopiaAutomatica: async () => {
+			cofre.exigir();
+			return copias.escolher();
+		},
+		desligarCopiaAutomatica: async () => {
+			cofre.exigir();
+			return copias.parar();
+		},
 		esqueciSenhaMestra: async (confirmacao: string, guardar: boolean) => {
 			// O botão some sem administrador, mas quem decide é aqui.
 			if (!ctx.hardware.administrador) throw new Esperado('Começar de novo precisa do app aberto como administrador');
@@ -144,12 +175,20 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 		copiarSenha: async (id: string) => copiar(cofre.ver(String(id))),
 		salvarSenha: async (s: SenhaNova) => cofre.salvar(s),
 		excluirSenha: async (id: string) => cofre.excluir(String(id)),
+		verCodigos: async (id: string) => cofre.codigos(String(id)),
+		salvarCodigos: async (id: string, texto: string) => cofre.salvarCodigos(String(id), String(texto)),
+		riscarCodigo: async (id: string, posicao: number, usado: boolean) => cofre.riscarCodigo(String(id), Number(posicao), usado === true),
+		copiarCodigo: async (id: string, posicao: number) => {
+			const c = cofre.codigos(String(id))[Number(posicao)];
+			if (!c) throw new Esperado('Esse código não está mais aqui');
+			await copiar(c.codigo);
+		},
 		gerarSenha: async (o: OpcoesSenha) => gerarSenha(o),
 		salvarCopiaCofre: async () => {
 			cofre.exigir();
 			const opcoes = {
 				title: 'Salvar cópia das senhas',
-				defaultPath: path.join(pastas.documentos, `senhas-${new Date().toISOString().slice(0, 10)}.cofre`),
+				defaultPath: path.join(pastas.documentos, `senhas-${diaDe(new Date())}.cofre`),
 				filters: [{ name: 'Senhas do PC Cleaner', extensions: ['cofre'] }],
 			};
 			const j = ctx.janela();
@@ -189,20 +228,23 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 			if (!arquivo) return null;
 			const { contas, invalidas } = lerContas(lerAte(arquivo, 20 * 1024 * 1024));
 			const r = cofre.importar(contas);
-			importado = arquivo;
+			importado = { arquivo, ino: fs.lstatSync(arquivo, { bigint: true }).ino };
 			return { arquivo, invalidas, ...r };
 		},
 		apagarImportado: async () => {
 			if (!importado) throw new Esperado('Não há arquivo importado para apagar');
 			// Escreve por cima antes de apagar. Em SSD não é garantia, mas não custa.
-			const d = fs.openSync(importado, 'r+');
+			const d = fs.openSync(importado.arquivo, 'r+');
 			try {
+				// Tem de ser o mesmo arquivo. Um atalho posto no lugar levaria a apagar outro.
+				if (fs.fstatSync(d, { bigint: true }).ino !== importado.ino)
+					throw new Esperado('O arquivo mudou desde a importação. Apague pelo Explorador.');
 				fs.writeSync(d, Buffer.alloc(fs.fstatSync(d).size));
 				fs.fsyncSync(d);
 			} finally {
 				fs.closeSync(d);
 			}
-			fs.rmSync(importado);
+			fs.rmSync(importado.arquivo);
 			importado = null;
 		},
 		conferirSenhas: async () => (await cofre.conferirVazadas(vezes)).length,
@@ -226,6 +268,8 @@ export function criarProtegidos(ctx: ContextoProtegido) {
 		op,
 		termica,
 		trancar: cofre.trancar,
+		/** O pendrive pode ter voltado. */
+		conferirCopia: () => copias.conferir(),
 		/** Para a vigia: e-mails sempre, e senhas só se a pessoa já deixou aberto. Devolve só o que é novo. */
 		async procurarVazamentos() {
 			const achados: { titulo: string; detalhe: string; alvo: string }[] = [];

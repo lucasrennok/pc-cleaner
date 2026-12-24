@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { connect, isIPv4 } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { semDisfarce } from '../compartilhado/formato.ts';
 import type { Aparelho, AnaliseAparelhos, Api, NovoEvento } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
 import { guardadoCifrado, objeto } from './guardar.ts';
@@ -185,6 +186,8 @@ const lerTabela = () => {
 	}
 };
 
+const arrumarMac = (mac: string) => mac.replaceAll('-', ':').toUpperCase();
+
 export function criarAparelhos(f: FerramentasAparelhos) {
 	const agora = f.agora ?? Date.now;
 	const bater = f.bater ?? baterDeVerdade;
@@ -201,7 +204,7 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 		f.avisar(`Perguntando a ${locais.length} endereços quem está aí`);
 		const b = await f.procurar({ locais, varrer: true, nomes: [] });
 		const daqui = new Set(locais);
-		const macs = new Map(lista(b.vizinhos).map((v) => [v.ip, v.mac.replaceAll('-', ':').toUpperCase()]));
+		const macs = new Map(lista(b.vizinhos).map((v) => [v.ip, arrumarMac(v.mac)]));
 		macs.set(placa.ip, placa.mac.toUpperCase());
 		const presentes = [...new Set([placa.ip, ...macs.keys(), ...lista(b.respondem)])].filter((ip) => daqui.has(ip));
 
@@ -247,7 +250,7 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 			const l: Lembrado = {
 				mac,
 				ip,
-				nome: nome || antes?.nome || '',
+				nome: semDisfarce(texto(nome)) || antes?.nome || '',
 				apelido: antes?.apelido ?? '',
 				// O roteador, este PC e quem já estava na primeira vez não são novidade.
 				situacao: antes?.situacao ?? (papel !== 'aparelho' ? 'conhecido' : 'novo'),
@@ -255,7 +258,12 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 				ultima: agora(),
 			};
 			m.aparelhos[chave] = l;
-			const a = por(chave, l, { papel, agora: true, modelo: u?.modelo ?? '', ...(u?.fabricante ? { fabricante: u.fabricante } : {}) });
+			const a = por(chave, l, {
+				papel,
+				agora: true,
+				modelo: semDisfarce(texto(u?.modelo)),
+				...(u?.fabricante ? { fabricante: semDisfarce(texto(u.fabricante)) } : {}),
+			});
 			if (!antes && !primeiraVez && papel === 'aparelho') novos.push(a);
 		}
 		for (const [chave, l] of Object.entries(m.aparelhos)) {
@@ -327,8 +335,8 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 		},
 		/** Só olha quando a pessoa pede, e só aparelhos que o app achou nesta rede. A completa tenta todas as portas TCP. */
 		verPortas: async (id: string, completa: boolean): Promise<AnaliseAparelhos> => {
-			const { a } = pegar(String(id));
-			if (!a.agora || ipPublico(a.ip)) throw new Esperado('Ele não está na rede agora');
+			const { a: achado } = pegar(String(id));
+			if (!achado.agora || ipPublico(achado.ip)) throw new Esperado('Ele não está na rede agora');
 			if (olhando) throw new Esperado('Já há uma verificação de portas em andamento');
 			const minha = (olhando = { parar: false });
 			try {
@@ -340,11 +348,11 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 				const trabalhar = async () => {
 					while (proxima < portas.length && !minha.parar) {
 						const porta = portas[proxima++]!;
-						if (await bater(a.ip, porta)) abertas.push(porta);
+						if (await bater(achado.ip, porta)) abertas.push(porta);
 						const parte = Math.floor((proxima / portas.length) * 100);
 						if (todas && parte !== dito) {
 							dito = parte;
-							f.avisar(`${parte}% das portas de ${a.ip}`);
+							f.avisar(`${parte}% das portas de ${achado.ip}`);
 						}
 					}
 				};
@@ -352,6 +360,8 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 				await Promise.all(Array.from({ length: todas ? 256 : 9 }, trabalhar));
 				// Parada no meio, a lista estaria incompleta. Fica a que já havia.
 				if (minha.parar) return resposta();
+				// A Vigia pode ter refeito a lista enquanto isso, e a resposta sai da lista nova.
+				const a = atual?.itens.get(String(id))?.a ?? achado;
 				a.portas = abertas.sort((x, y) => x - y).map((porta) => ({ porta, nome: PORTAS[porta] ?? '' }));
 				a.portasCompletas = todas;
 				a.tipo = tipoProvavel(a);
@@ -374,8 +384,14 @@ export function criarAparelhos(f: FerramentasAparelhos) {
 		op,
 		/** Para a Vigia: avisa de quem nunca tinha aparecido nesta rede. */
 		async vigiar() {
-			// Sem a primeira procura feita pela pessoa, a Vigia não sai perguntando pela rede.
-			if (!Object.keys(guarda.ler()).length) return;
+			// Só nas redes onde a pessoa já procurou. Sair perguntando no Wi-Fi da faculdade ou do trabalho pareceria um ataque.
+			const conhecidas = guarda.ler();
+			if (!Object.keys(conhecidas).length) return;
+			const roteador = await f.roteador();
+			if (!isIPv4(roteador)) return;
+			const { vizinhos } = await f.procurar({ locais: [roteador], varrer: false, nomes: [] });
+			const mac = lista(vizinhos).find((v) => v.ip === roteador)?.mac;
+			if (!conhecidas[mac ? arrumarMac(mac) : roteador]) return;
 			for (const a of await procurar())
 				f.anotar({
 					tipo: 'rede',

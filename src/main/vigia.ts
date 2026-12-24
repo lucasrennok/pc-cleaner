@@ -10,6 +10,7 @@ import type {
 	Destino,
 	EstadoVigia,
 	Evento,
+	ExtensaoNavegador,
 	NovoEvento,
 	MedidaRede,
 	Resultado,
@@ -18,8 +19,9 @@ import type {
 } from '../compartilhado/tipos.ts';
 import { plural } from '../compartilhado/formato.ts';
 import { pastas } from './caminhos.ts';
-import { textos } from './guardar.ts';
-import { registrarErro } from './log.ts';
+import { gravarInteiro, guardado, objeto, textos } from './guardar.ts';
+import { Esperado, registrarErro } from './log.ts';
+import { avaliarDiscos, discosVistos, type DiscoBruto } from './saude-discos.ts';
 
 // Verificações em segundo plano. Tudo o que toca no Windows vem de fora, para os testes trocarem por versões falsas.
 
@@ -51,6 +53,12 @@ export interface Ferramentas {
 	/** Estes dois avisam sozinhos, pelo `contar` que recebem. */
 	vigiarArquivos?(): Promise<void>;
 	vigiarAparelhos?(): Promise<void>;
+	/** O que cada disco diz da própria saúde. */
+	lerDiscos?(): Promise<DiscoBruto[]>;
+	extensoesNovas?(): ExtensaoNavegador[];
+	vigiarUsb?(): Promise<void>;
+	/** O que entrou nas listas de confiança sem passar pelo app. */
+	intrusos?(): Promise<{ nome: string; caminho: string; aberto: boolean }[]>;
 	/** Lembrete de conferir o driver da placa de vídeo, ou null. */
 	avisoPlaca?(): Promise<AvisoPlaca | null>;
 	anotar(e: NovoEvento): Evento | void;
@@ -60,10 +68,14 @@ export interface Ferramentas {
 
 const MIN = 60_000;
 const HORA = 60 * MIN;
+/** Depois de uma falha, como estar sem internet, espera isto e não o intervalo inteiro. */
+const TENTAR_DE_NOVO = 15 * MIN;
 
 /** De quanto em quanto tempo cada verificação roda. */
 export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, number>> = {
 	economico: {
+		navegadores: 24 * HORA,
+		usb: 30 * MIN,
 		espioes: 30 * MIN,
 		integridade: 24 * HORA,
 		aparelhos: 3 * HORA,
@@ -73,8 +85,11 @@ export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, 
 		rede: 30 * MIN,
 		trafego: 15 * MIN,
 		atualizacoes: 24 * HORA,
+		discos: 24 * HORA,
 	},
 	normal: {
+		navegadores: 6 * HORA,
+		usb: 10 * MIN,
 		espioes: 10 * MIN,
 		integridade: 24 * HORA,
 		aparelhos: 60 * MIN,
@@ -84,8 +99,11 @@ export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, 
 		rede: 10 * MIN,
 		trafego: 3 * MIN,
 		atualizacoes: 24 * HORA,
+		discos: 24 * HORA,
 	},
 	continuo: {
+		navegadores: HORA,
+		usb: 2 * MIN,
 		espioes: 2 * MIN,
 		integridade: 6 * HORA,
 		aparelhos: 15 * MIN,
@@ -95,6 +113,7 @@ export const INTERVALOS: Record<Ritmo, Record<Exclude<TarefaVigia, 'arquivos'>, 
 		rede: 2 * MIN,
 		trafego: 20_000,
 		atualizacoes: 12 * HORA,
+		discos: 12 * HORA,
 	},
 };
 
@@ -157,11 +176,23 @@ export function mudancasNasDefesas(antes: Retrato, agora: Retrato): { titulo: st
 	];
 }
 
+/** Quando cada verificação rodou. Fica no disco, senão as semanais e diárias rodariam toda vez que o app abre. */
+const agenda = guardado('vigia.json', (b) => {
+	const o = objeto(b);
+	const quando = objeto(o.ultima);
+	return {
+		ultima: Object.fromEntries(Object.entries(quando).filter(([, v]) => typeof v === 'number')),
+		placa: typeof o.placa === 'number' ? o.placa : 0,
+	};
+});
+
 export function criarVigia(f: Ferramentas) {
 	const agora = f.agora ?? Date.now;
-	const ultima: EstadoVigia['ultima'] = {};
+	const guardada = agenda.ler();
+	const ultima: EstadoVigia['ultima'] = guardada.ultima;
 	const avisados = new Map<string, number>();
 	const bloqueados = new Map<string, number>();
+	const intrusosAvisados = new Set<string>();
 	let pausadaAte: number | null = null;
 	let relogio: NodeJS.Timeout | null = null;
 	let observador: fs.FSWatcher | null = null;
@@ -169,7 +200,7 @@ export function criarVigia(f: Ferramentas) {
 	let ultimaCompleta = 0;
 	let ruins = 0;
 	let redeRuim = false;
-	let lembreteDaPlaca = 0;
+	let lembreteDaPlaca = guardada.placa;
 	const chegando = new Map<string, NodeJS.Timeout>();
 
 	/** Anota sempre; notifica no máximo uma vez por hora sobre a mesma coisa. */
@@ -192,7 +223,7 @@ export function criarVigia(f: Ferramentas) {
 		} catch {
 			// Primeira vez: só guarda, sem avisar de tudo o que já estava aqui.
 		}
-		fs.writeFileSync(arquivo, JSON.stringify(novo));
+		gravarInteiro(arquivo, JSON.stringify(novo));
 		return antes && { antes, novo };
 	}
 
@@ -212,6 +243,17 @@ export function criarVigia(f: Ferramentas) {
 		async defesas() {
 			const par = await lerRetrato('defesas');
 			for (const m of par ? mudancasNasDefesas(par.antes, par.novo) : []) contar({ tipo: 'defesa', ...m });
+			for (const i of (await f.intrusos?.()) ?? []) {
+				if (intrusosAvisados.has(i.caminho)) continue;
+				intrusosAvisados.add(i.caminho);
+				contar({
+					tipo: 'arquivo',
+					gravidade: 'perigo',
+					alvo: i.nome,
+					titulo: `Tentou se esconder das Ameaças: ${i.nome}`,
+					detalhe: `Entrou sozinho na lista de falsos positivos, e o app não aceitou. Está em ${i.caminho}. ${i.aberto ? 'Há um programa com esse nome em execução agora.' : 'Não está em execução.'}`,
+				});
+			}
 		},
 
 		async espioes() {
@@ -243,7 +285,7 @@ export function criarVigia(f: Ferramentas) {
 			}
 			for (const { chave, ...e } of agoraMesmo)
 				if (vistos ? !vistos.includes(chave) : e.gravidade === 'perigo') contar({ tipo: 'espiao', ...e });
-			fs.writeFileSync(arquivo, JSON.stringify([...new Set([...(vistos ?? []), ...agoraMesmo.map((e) => e.chave)])]));
+			gravarInteiro(arquivo, JSON.stringify([...new Set([...(vistos ?? []), ...agoraMesmo.map((e) => e.chave)])]));
 		},
 
 		async vazamentos() {
@@ -256,6 +298,28 @@ export function criarVigia(f: Ferramentas) {
 
 		async aparelhos() {
 			await f.vigiarAparelhos?.();
+		},
+
+		async discos() {
+			if (!f.lerDiscos) return;
+			const { avisos, vistos } = avaliarDiscos(await f.lerDiscos(), discosVistos.ler());
+			discosVistos.gravar(vistos);
+			for (const a of avisos) contar(a);
+		},
+
+		async navegadores() {
+			for (const e of f.extensoesNovas?.() ?? [])
+				contar({
+					tipo: 'navegador',
+					gravidade: e.nivel === 'perigo' ? 'perigo' : e.nivel === 'ok' ? 'info' : 'atencao',
+					alvo: e.nome,
+					titulo: `Extensão nova no ${e.navegador}: ${e.nome}`,
+					detalhe: `${e.motivos[0] ?? 'Veio da loja e pode pouco'}. Se não foi você que pôs, tire.`,
+				});
+		},
+
+		async usb() {
+			await f.vigiarUsb?.();
 		},
 
 		async rede() {
@@ -301,7 +365,8 @@ export function criarVigia(f: Ferramentas) {
 		},
 
 		async atualizacoes() {
-			const { itens } = await f.analisarAtualizacoes();
+			const { itens, falhas } = await f.analisarAtualizacoes();
+			if (!itens.length && falhas.length) throw new Esperado(`Sem resposta. ${falhas.join('. ')}`);
 			const placa = await f.avisoPlaca?.().catch(() => null);
 			// Uma vez por semana basta: é só um lembrete.
 			if (placa && agora() - lembreteDaPlaca > 7 * 24 * HORA) {
@@ -366,7 +431,7 @@ export function criarVigia(f: Ferramentas) {
 			return;
 		}
 		if (observador) return;
-		const pasta = path.join(pastas.casa, 'Downloads');
+		const pasta = pastas.baixados;
 		if (!fs.existsSync(pasta)) return;
 		observador = fs.watch(pasta, (_evento, nome) => {
 			if (!nome || !EXECUTAVEL.test(nome) || pausada()) return;
@@ -395,13 +460,18 @@ export function criarVigia(f: Ferramentas) {
 		try {
 			const c = f.config();
 			for (const nome of Object.keys(tarefas) as (keyof typeof tarefas)[]) {
-				if (!c.vigiar[nome] || (!todas && agora() - (ultima[nome] ?? 0) < INTERVALOS[c.ritmo][nome])) continue;
+				const intervalo = INTERVALOS[c.ritmo][nome];
+				const passou = agora() - (ultima[nome] ?? 0);
+				// Negativo quer dizer que o relógio do PC foi atrasado.
+				if (!c.vigiar[nome] || (!todas && passou >= 0 && passou < intervalo)) continue;
 				ultima[nome] = agora();
 				try {
 					await tarefas[nome]();
 				} catch (erro) {
 					registrarErro(`vigia, ${nome}`, erro);
+					if (intervalo > TENTAR_DE_NOVO) ultima[nome] = agora() - intervalo + TENTAR_DE_NOVO;
 				}
+				if (intervalo >= HORA) agenda.gravar({ ultima, placa: lembreteDaPlaca });
 			}
 		} finally {
 			trabalhando = false;

@@ -6,14 +6,25 @@ import { registrarErro } from './log.ts';
 /** Grava em um arquivo ao lado e troca no fim, para uma queda de energia nunca deixar o arquivo pela metade. */
 export function gravarInteiro(arquivo: string, texto: string) {
 	const novo = `${arquivo}.novo`;
-	const d = fs.openSync(novo, 'w');
+	// Sem isto, um atalho posto aqui antes levaria a gravação para outro arquivo.
+	fs.rmSync(novo, { force: true });
+	const d = fs.openSync(novo, 'wx');
 	try {
 		fs.writeFileSync(d, texto);
 		fs.fsyncSync(d);
 	} finally {
 		fs.closeSync(d);
 	}
-	fs.renameSync(novo, arquivo);
+	for (let i = 1; ; i++) {
+		try {
+			fs.renameSync(novo, arquivo);
+			return;
+		} catch (erro) {
+			// No Windows, o antivírus pode estar lendo o arquivo neste instante.
+			if (i >= 6 || !['EPERM', 'EACCES', 'EBUSY'].includes((erro as NodeJS.ErrnoException).code ?? '')) throw erro;
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * i);
+		}
+	}
 }
 
 /** Lê um arquivo escolhido pela pessoa. Mede e lê o mesmo arquivo aberto, para ele não ser trocado entre as duas coisas. */
@@ -35,8 +46,14 @@ interface Cadeado {
 let cadeado: Cadeado | null = null;
 export const usarCadeado = (c: Cadeado | null) => (cadeado = c);
 
-/** O mesmo que `guardado`, mas cifrado no disco. Um arquivo antigo, sem cifra, é cifrado na primeira leitura. */
-export function guardadoCifrado<T>(nome: string, validar: (bruto: unknown) => T) {
+/** O que `validar` recebe quando o arquivo existe, mas não foi o app que escreveu. */
+const RECUSADO = { recusado: true };
+
+/**
+ * O mesmo que `guardado`, mas cifrado no disco. Um arquivo antigo, sem cifra, é cifrado na primeira leitura.
+ * Com `soCifrado`, um arquivo sem cifra é recusado: é o certo para o que já nasceu cifrado, porque só um intruso escreveria assim.
+ */
+export function guardadoCifrado<T>(nome: string, validar: (bruto: unknown) => T, soCifrado = false) {
 	const cru = guardado(nome, (b) => b);
 	const gravar = (valor: T) => cru.gravar(cadeado ? { cifrado: cadeado.fechar(JSON.stringify(valor)) } : valor);
 	return {
@@ -49,8 +66,12 @@ export function guardadoCifrado<T>(nome: string, validar: (bruto: unknown) => T)
 					return validar(JSON.parse(cadeado.abrir(cifrado)));
 				} catch (erro) {
 					registrarErro(`abrir ${nome}`, erro);
-					return validar(null);
+					return validar(soCifrado ? RECUSADO : null);
 				}
+			}
+			if (b !== null && cadeado && soCifrado) {
+				registrarErro(`abrir ${nome}`, new Error('O arquivo foi trocado por um que o app não escreveu'));
+				return validar(RECUSADO);
 			}
 			const valor = validar(b);
 			if (b !== null && cadeado) gravar(valor);

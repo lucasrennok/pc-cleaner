@@ -1,10 +1,11 @@
 import { Check, Copy, Dices, Eye, EyeOff, FileDown, LockKeyhole, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { plural } from '../../compartilhado/formato.ts';
-import type { OpcoesSenha, ResultadoCopia, ResultadoImportacao, Senha, SenhaNova } from '../../compartilhado/tipos.ts';
+import type { CopiaAutomatica, OpcoesSenha, ResultadoCopia, ResultadoImportacao, Senha, SenhaNova } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
 import { Busca, Cabecalho, Dialogo, Etiqueta, Janela, useOrdem } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
+import { Codigos } from './Codigos.tsx';
 import { Vazamentos } from './Vazamentos.tsx';
 import { CampoSenha, CofresAntigos, PortaSenha, TrocarSenhaMestra } from '../SenhaMestra.tsx';
 
@@ -120,7 +121,7 @@ function Conta({ s, aoEditar, aoExcluir }: { s: Senha; aoEditar(): void; aoExclu
 			</div>
 			{!!s.vazada && <Etiqueta tom="perigo">Vazada, troque</Etiqueta>}
 			{s.repetida > 0 && <Etiqueta tom="atencao">Repetida</Etiqueta>}
-			{s.fraca && <Etiqueta tom="perigo">Fraca</Etiqueta>}
+			{s.fraca && <Etiqueta tom="atencao">Fraca</Etiqueta>}
 			<span className="senha">{vista ?? '••••••••••'}</span>
 			<button
 				className="icone"
@@ -148,6 +149,48 @@ function Conta({ s, aoEditar, aoExcluir }: { s: Senha; aoEditar(): void; aoExclu
 			<button className="icone" title="Excluir" aria-label={`Excluir ${s.nome}`} onClick={aoExcluir}>
 				<Trash2 size={16} />
 			</button>
+		</div>
+	);
+}
+
+/** A cópia que se faz sozinha, em outro disco. */
+function CopiaSozinha() {
+	const { avisar } = useLoja();
+	const [c, setC] = useState<CopiaAutomatica | null>(null);
+	useEffect(() => {
+		const ler = () => void api.copiaAutomatica().then(setC, () => {});
+		ler();
+		const t = window.setInterval(ler, 10_000);
+		return () => clearInterval(t);
+	}, []);
+	const fazer = (acao: () => Promise<CopiaAutomatica>) =>
+		void acao().then(setC, (e: Error) => avisar({ tipo: 'erro', titulo: 'A cópia automática não mudou', linhas: [e.message] }));
+	if (!c) return null;
+	return (
+		<div className="campo">
+			<span>
+				<strong>Cópia automática</strong>
+				<p>
+					A cada mudança, guarda uma cópia criptografada na pasta que você escolher, de preferência em outro disco ou pendrive. Ficam as 10
+					últimas. Ao trocar a senha mestra, as antigas são apagadas.
+				</p>
+				{c.pasta && <p className="caminho">{c.pasta}</p>}
+				{c.pasta && c.ultima && !c.erro && (
+					<p>Última: {new Date(c.ultima).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>
+				)}
+				{c.erro && <p className="texto-perigo">{c.erro} O app tenta de novo sozinho.</p>}
+				{c.mesmoDisco && <p className="texto-atencao">Está no mesmo disco das senhas. Se ele queimar, a cópia vai junto.</p>}
+			</span>
+			<span className="acoes">
+				<button className="botao" onClick={() => fazer(api.ligarCopiaAutomatica)}>
+					{c.pasta ? 'Mudar a pasta' : 'Escolher a pasta'}
+				</button>
+				{c.pasta && (
+					<button className="botao" onClick={() => fazer(api.desligarCopiaAutomatica)}>
+						Desligar
+					</button>
+				)}
+			</span>
 		</div>
 	);
 }
@@ -300,6 +343,7 @@ function Lista() {
 						Salvar cópia
 					</button>
 				</div>
+				<CopiaSozinha />
 				<div className="campo">
 					<span>
 						<strong>Juntar uma cópia</strong>
@@ -410,7 +454,7 @@ function Lista() {
 
 export function Senhas() {
 	const { cofre, mudarCofre } = useLoja();
-	const [vendo, setVendo] = useState<'contas' | 'vazamentos'>('contas');
+	const [vendo, setVendo] = useState<'contas' | 'codigos' | 'vazamentos'>('contas');
 	return (
 		<>
 			<Cabecalho titulo="Senhas" texto="Guardadas só neste PC e criptografadas. Nenhuma senha sai daqui.">
@@ -425,11 +469,19 @@ export function Senhas() {
 				<button className="botao" aria-pressed={vendo === 'contas'} onClick={() => setVendo('contas')}>
 					Contas
 				</button>
+				<button className="botao" aria-pressed={vendo === 'codigos'} onClick={() => setVendo('codigos')}>
+					Códigos de recuperação
+				</button>
 				<button className="botao" aria-pressed={vendo === 'vazamentos'} onClick={() => setVendo('vazamentos')}>
 					Vazamentos
 				</button>
 			</div>
 			{vendo === 'vazamentos' && <Vazamentos />}
+			{vendo === 'codigos' && (
+				<PortaSenha foco texto="Digite a senha mestra para ver os seus códigos.">
+					<Codigos />
+				</PortaSenha>
+			)}
 			{vendo === 'contas' && (
 				<PortaSenha foco texto="Digite a senha mestra para ver as suas contas.">
 					<Lista />

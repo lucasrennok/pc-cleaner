@@ -1,4 +1,5 @@
 import type { Atualizacao, OrigemAtualizacao } from '../compartilhado/tipos.ts';
+import { Esperado } from './log.ts';
 
 export interface PacoteWinget {
 	nome: string;
@@ -43,6 +44,16 @@ export function lerVersao(saida: string, pacote: string): string | null {
 	if (!linha) return null;
 	const partes = linha.split(/\s+/);
 	return partes[partes.findIndex((p) => p.toLowerCase() === pacote.toLowerCase()) + 1] ?? null;
+}
+
+/** O código do winget para "nenhum programa instalado bate com isso". */
+const NAO_INSTALADO = 0x8a150014;
+/** Só diz que o programa sumiu quando o winget diz. Qualquer outra falha não pode virar uma instalação sem a pessoa pedir. */
+export function versaoQueFicou(codigo: number, saida: string, pacote: string): string | null {
+	const versao = lerVersao(saida, pacote);
+	if (versao) return versao;
+	if (codigo >>> 0 === NAO_INSTALADO) return null;
+	throw new Esperado('Parado, mas não deu para conferir qual versão ficou. Analise de novo para ver.');
 }
 
 const dominio = (url: string) => {

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Api, Medicao, NovoEvento, EstadoMedidor } from '../compartilhado/tipos.ts';
+import { pastaOficina } from './ambiente.ts';
 import { pastas } from './caminhos.ts';
 import { guardado, objeto } from './guardar.ts';
 import { Esperado, registrarErro, registrarInfo, textoDoErro } from './log.ts';
@@ -87,29 +88,40 @@ export interface FerramentasMedidor {
 
 export function criarMedidor(f: FerramentasMedidor) {
 	const agora = f.agora ?? Date.now;
-	const programa = () => path.join(pastas.dados, 'ferramentas', PRESENTMON.nome);
+	const baixado = () => path.join(pastas.dados, 'ferramentas', PRESENTMON.nome);
 	let medindo: EstadoMedidor['medindo'] = null;
 	let erro = '';
 	let candidatos: { caminho: string; nome: string }[] = [];
 
+	/** Devolve o programa em uma pasta que só administradores mudam. Ele roda com os poderes do app. */
 	async function preparar(): Promise<string> {
-		const destino = programa();
+		const oficina = pastaOficina();
+		if (!oficina) throw new Esperado('O Windows não deixou criar uma pasta protegida para o medidor. Reinicie o PC e tente de novo.');
+		const usar = (conferido: Buffer) => {
+			const pasta = fs.mkdtempSync(path.join(oficina, 'fps-'));
+			const exe = path.join(pasta, PRESENTMON.nome);
+			fs.writeFileSync(exe, conferido, { flag: 'wx' });
+			return exe;
+		};
+		const destino = baixado();
 		try {
-			if (sha256(fs.readFileSync(destino)) === PRESENTMON.codigo) return destino;
-		} catch {
-			// Ainda não foi baixado.
+			const b = fs.readFileSync(destino);
+			if (sha256(b) === PRESENTMON.codigo) return usar(b);
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
 		}
 		const b = await f.baixar(PRESENTMON.url);
 		if (sha256(b) !== PRESENTMON.codigo) throw new Error('O PresentMon baixado não é o esperado, então o app não vai usar.');
 		fs.mkdirSync(path.dirname(destino), { recursive: true });
-		fs.writeFileSync(destino, b);
-		return destino;
+		fs.rmSync(destino, { force: true });
+		fs.writeFileSync(destino, b, { flag: 'wx' });
+		return usar(b);
 	}
 
 	const estado = (): EstadoMedidor => ({ medindo, erro, medicoes: guarda.ler() });
 
 	async function medir(alvo: { caminho: string; nome: string }, segundos: number, momento: Medicao['momento'], exe: string) {
-		const csv = path.join(pastas.dados, `fps-${randomUUID()}.csv`);
+		const csv = path.join(path.dirname(exe), 'fps.csv');
 		try {
 			const { codigo, saida } = await f.rodar(exe, [
 				'--process_name',
@@ -140,7 +152,7 @@ export function criarMedidor(f: FerramentasMedidor) {
 			f.anotar({ tipo: 'jogo', gravidade: 'info', titulo: `FPS medido: ${alvo.nome}`, detalhe: resumo });
 			f.notificar(`FPS medido: ${alvo.nome}`, resumo);
 		} finally {
-			fs.rmSync(csv, { force: true });
+			fs.rmSync(path.dirname(exe), { recursive: true, force: true, maxRetries: 3 });
 		}
 	}
 
@@ -160,6 +172,9 @@ export function criarMedidor(f: FerramentasMedidor) {
 			medindo = { jogo: alvo.nome, comeca, termina: comeca + tempo * 1000 };
 			try {
 				const exe = await preparar();
+				// Baixar o medidor, na primeira vez, não pode comer os 10 segundos de voltar para o jogo.
+				const agoraSim = agora() + ESPERA * 1000;
+				medindo = { jogo: alvo.nome, comeca: agoraSim, termina: agoraSim + tempo * 1000 };
 				void medir(alvo, tempo, momento === 'depois' ? 'depois' : 'antes', exe)
 					.catch((e: unknown) => {
 						registrarErro('medir FPS', e);

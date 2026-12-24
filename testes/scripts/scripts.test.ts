@@ -49,6 +49,8 @@ interface Mundo {
 	cim?: Record<string, Record<string, unknown>[]>;
 	feitos: string[];
 	semAdmin?: boolean;
+	pontos?: string[];
+	semRestauracao?: string;
 }
 function rodar<T>(nome: string, entrada: unknown, mundo: Partial<Mundo> = {}): { r: T; w: Mundo } {
 	const a = (n: string) => path.join(pasta, n);
@@ -654,6 +656,13 @@ test('placa por jogo: grava, apaga e recusa o que não é programa', pular, () =
 	const lido = rodar<{ placas: string[]; escolhas: unknown[] }>('placa-jogo', { acao: 'ler' }, um.w).r;
 	assert.deepEqual(lido, { placas: ['Intel', 'NVIDIA'], escolhas: [{ caminho: jogo, valor: 'GpuPreference=2;' }] });
 	assert.deepEqual(rodar('placa-jogo', { acao: 'gravar', caminho: jogo, valor: null }, um.w).w.registro[chave], {});
+	const comColchetes = 'D:\\Jogos\\Foo [v1]\\foo.exe';
+	const dois = rodar('placa-jogo', { acao: 'gravar', caminho: comColchetes, valor: 'x' }, mundo).w;
+	assert.equal(dois.registro[chave]![comColchetes], 'x');
+	assert.equal(
+		rodar('placa-jogo', { acao: 'gravar', caminho: comColchetes, valor: null }, dois).w.registro[chave]![comColchetes],
+		undefined,
+	);
 	assert.equal(
 		rodar<{ ok: boolean }>('placa-jogo', { acao: 'gravar', caminho: 'DirectXUserGlobalSettings', valor: 'x' }, um.w).r.ok,
 		false,
@@ -679,4 +688,185 @@ test('estabilidade: lê a memória virtual, os discos e quem está aberto', pula
 		discos: [{ letra: 'D:', livre: 5, total: 100, tipo: 'HDD' }],
 	});
 	assert.deepEqual(rodar('estabilidade', { soAbertos: true }, mundo).r, { abertos: ['Medal'], memoriaVirtual: null, discos: [] });
+});
+
+test('um nome com * ou [ ] não leva os vizinhos junto', pular, () => {
+	const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+	const { r, w } = rodar<Resposta>(
+		'registro-aplicar',
+		{
+			acao: 'remover',
+			itens: [
+				{ tipo: 'inicializacao', chave: RUN, nome: '*', forcar: true },
+				{ tipo: 'inicializacao', chave: RUN, nome: 'Jogo [beta]', forcar: true },
+			],
+		},
+		{ registro: { [RUN]: { '*': 'C:\\x.exe', 'Jogo [beta]': 'C:\\y.exe', Steam: 'C:\\steam.exe', 'Jogo b': 'C:\\z.exe' } } },
+	);
+	assert.deepEqual(
+		r.map((x) => x.ok),
+		[true, true],
+	);
+	assert.deepEqual(Object.keys(w.registro[RUN]!).sort(), ['Jogo b', 'Steam']);
+
+	// O Windows põe o caminho do programa no nome da regra, e pastas de jogos costumam ter colchetes.
+	const nome = 'TCP Query User{1}D:\\jogos\\Foo [v1]\\foo.exe';
+	const fw = rodar<Resposta>(
+		'firewall-aplicar',
+		[
+			{ acao: 'desligar', nome },
+			{ acao: 'desligar', nome: '*' },
+			{ acao: 'apagar', nome: 'PCCleaner-*' },
+		],
+		{ regras: { [nome]: { DisplayName: 'Foo' }, outra: { DisplayName: 'Outra' }, 'PCCleaner-1': { DisplayName: 'x' } } },
+	);
+	assert.deepEqual(
+		fw.r.map((x) => x.ok),
+		[true, false, false],
+	);
+	assert.equal(fw.w.regras[nome]!.Enabled, 'False');
+	assert.equal(fw.w.regras.outra!.Enabled, undefined);
+	assert.ok(fw.w.regras['PCCleaner-1']);
+});
+
+test('saúde dos discos: conta o que o disco disse, sem mostrar o número de série', pular, () => {
+	const { r } = rodar<Record<string, unknown>[]>('saude-discos', null, {
+		discos: [
+			{
+				DeviceId: '0',
+				FriendlyName: 'SSD A',
+				UniqueId: 'u1',
+				SerialNumber: 'SERIE-SECRETA',
+				MediaType: 'SSD',
+				HealthStatus: 'Healthy',
+				contador: { Wear: 7, ReadErrorsUncorrected: 0 },
+			},
+			{ DeviceId: '1', FriendlyName: 'HD B', UniqueId: 'u2', SerialNumber: '2', MediaType: 'HDD', HealthStatus: 'Warning' },
+		],
+		cim: {
+			MSStorageDriver_FailurePredictStatus: [
+				{ PredictFailure: true, InstanceName: 'SCSI\\DISK&VEN_B\\1_0' },
+				{ PredictFailure: false, InstanceName: 'SCSI\\DISK&VEN_A\\1_0' },
+			],
+			Win32_DiskDrive: [
+				{ Index: 0, PNPDeviceID: 'SCSI\\DISK&VEN_A\\1' },
+				{ Index: 1, PNPDeviceID: 'SCSI\\DISK&VEN_B\\1' },
+			],
+		},
+	});
+	assert.deepEqual(
+		r.map((d) => [d.nome, d.saude, d.desgaste, d.prevista]),
+		[
+			['SSD A', 'Healthy', 7, false],
+			['HD B', 'Warning', null, true],
+		],
+	);
+	assert.match(String(r[0]!.id), /^[0-9A-F]{16}$/);
+	assert.ok(!JSON.stringify(r).includes('SECRETA'));
+});
+
+test('ponto de restauração: um por dia, e avisa se o Windows não criou', pular, () => {
+	type R = { situacao: string; erro: string | null };
+	const novo = rodar<R>('ponto-restauracao', null, {});
+	assert.deepEqual([novo.r.situacao, novo.w.feitos], ['criado', ['ponto PC Cleaner']]);
+	const hoje = `${new Date(Date.now() - 3_600_000).toISOString().replace(/\D/g, '').slice(0, 14)}.000000-000`;
+	const recente = rodar<R>('ponto-restauracao', null, { pontos: ['20200101000000.000000-000', hoje] });
+	assert.deepEqual([recente.r.situacao, recente.w.feitos], ['recente', []]);
+	assert.equal(
+		rodar<R>('ponto-restauracao', null, { semRestauracao: 'calado', pontos: ['20200101000000.000000-000'] }).r.situacao,
+		'desligado',
+	);
+	assert.deepEqual(rodar<R>('ponto-restauracao', null, { semRestauracao: 'erro' }).r, { situacao: 'desligado', erro: 'Servico desligado' });
+});
+
+test('desinstalar: como administrador, um comando guardado na conta da pessoa não roda', pular, () => {
+	const chave = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Falso';
+	const { r } = rodar<{ ok: boolean; erro: string }>(
+		'desinstalar',
+		{ chave, administrador: true },
+		{ registro: { [chave]: { UninstallString: '/bin/false.exe' } } },
+	);
+	assert.equal(r.ok, false);
+	assert.match(r.erro, /sem administrador/);
+});
+
+const usbNoWindows = (mais: Record<string, unknown>[] = []) => ({
+	registro: Object.fromEntries(
+		[
+			['USB\\VID_0781&PID_5581\\SERIE', '{A}'],
+			['USBSTOR\\DISK&VEN_X\\SERIE&0', '{A}'],
+			['USB\\VID_1111&PID_2222\\5&1', '{00000000-0000-0000-FFFF-FFFFFFFFFFFF}'],
+			['SCSI\\DISK&VEN_INTERNO\\1', '{B}'],
+		].map(([id, c]) => [`HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\${id}`, { ContainerID: c! }]),
+	),
+	cim: {
+		Win32_PnPEntity: [
+			{ PNPDeviceID: 'USB\\VID_0781&PID_5581\\SERIE', PNPClass: 'USB', Name: 'Armazenamento em massa', Manufacturer: 'x' },
+			{ PNPDeviceID: 'USBSTOR\\DISK&VEN_X\\SERIE&0', PNPClass: 'DiskDrive', Name: 'Pendrive X', Manufacturer: 'x' },
+			{ PNPDeviceID: 'USB\\VID_1111&PID_2222\\5&1', PNPClass: 'Camera', Name: 'Câmera do notebook' },
+			{ PNPDeviceID: 'SCSI\\DISK&VEN_INTERNO\\1', PNPClass: 'DiskDrive', Name: 'SSD do Windows' },
+			...mais,
+		],
+		Win32_DiskDrive: [
+			{ Index: 0, PNPDeviceID: 'SCSI\\DISK&VEN_INTERNO\\1', Size: 1000 },
+			{ Index: 1, PNPDeviceID: 'USBSTOR\\DISK&VEN_X\\SERIE&0', Size: 32000 },
+		],
+	},
+});
+test('USB: junta as partes, acha a letra e deixa de fora o que é do próprio PC', pular, () => {
+	const { r } = rodar<{ aparelhos: { container: string; partes: unknown[] }[]; discos: Record<string, unknown>[] }>('usb', null, {
+		...usbNoWindows(),
+		particoes: [
+			{ DiskNumber: 0, DriveLetter: 'C', IsBoot: true },
+			{ DiskNumber: 1, DriveLetter: 'E' },
+		],
+	});
+	assert.deepEqual(
+		r.aparelhos.map((a) => [a.container, a.partes.length]),
+		[['{A}', 2]],
+	);
+	assert.deepEqual(r.discos, [{ id: 'USBSTOR\\DISK&VEN_X\\SERIE&0', container: '{A}', letras: ['E:'], bytes: 32000, sistema: false }]);
+});
+
+test('USB: trava e destrava só disco do USB, e nunca o do Windows', pular, () => {
+	const travar = (disco: string, sim: boolean, particoes: Record<string, unknown>[] = [{ DiskNumber: 1, DriveLetter: 'E' }]) =>
+		rodar<{ ok: boolean; erro: string | null }>('usb-travar', { disco, travar: sim }, { ...usbNoWindows(), particoes });
+	const pendrive = 'USBSTOR\\DISK&VEN_X\\SERIE&0';
+	const sim = travar(pendrive, true);
+	assert.deepEqual([sim.r.ok, sim.w.feitos], [true, [`desligou ${pendrive}`]]);
+	assert.deepEqual(travar(pendrive, false).w.feitos, [`ligou ${pendrive}`]);
+	for (const [disco, particoes] of [
+		[pendrive, [{ DiskNumber: 1, IsSystem: true }]],
+		['SCSI\\DISK&VEN_INTERNO\\1', []],
+		['USB\\VID_0781&PID_5581\\SERIE', []],
+		['HID\\TECLADO\\1', []],
+		['USBSTOR\\*', []],
+		['USBSTOR\\DISK&VEN_X\\SUMIU', []],
+	] as [string, Record<string, unknown>[]][]) {
+		const x = travar(disco, true, particoes);
+		assert.equal(x.r.ok, false, disco);
+		assert.deepEqual(x.w.feitos, [], disco);
+	}
+});
+
+test('devolver: recria a chave que sumiu, sem apagar a que ainda existe', pular, () => {
+	const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+	const APROVADOS = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+	const pedido = {
+		acao: 'devolver',
+		itens: [
+			{ tipo: 'valor', chave: RUN, nome: 'Jogo [beta]', formato: 'String', valor: 'C:\\y.exe' },
+			{ tipo: 'aprovacao', chave: APROVADOS, nome: 'Jogo [beta]', valor: 'AwAAAA==' },
+		],
+	};
+	const sumiu = rodar<Resposta>('registro-aplicar', pedido, { registro: {} });
+	assert.deepEqual(
+		[sumiu.r.map((x) => x.ok), sumiu.w.registro[RUN]],
+		[[true, true], { 'Jogo [beta]': 'C:\\y.exe' }],
+		JSON.stringify(sumiu.r),
+	);
+	assert.ok(sumiu.w.registro[APROVADOS]!['Jogo [beta]']);
+	const existe = rodar<Resposta>('registro-aplicar', pedido, { registro: { [RUN]: { Steam: 'x' }, [APROVADOS]: { Steam: 'x' } } });
+	assert.deepEqual(Object.keys(existe.w.registro[RUN]!).sort(), ['Jogo [beta]', 'Steam']);
+	assert.deepEqual(Object.keys(existe.w.registro[APROVADOS]!).sort(), ['Jogo [beta]', 'Steam']);
 });

@@ -85,7 +85,7 @@ export function candidatos(): Candidato[] {
 	];
 	for (const p of pythons)
 		for (const pacote of PESADOS) {
-			const nome = PIP[pacote] ?? pacote;
+			const nome = Object.hasOwn(PIP, pacote) ? PIP[pacote]! : pacote;
 			se({
 				nome: `${pacote} no ${path.basename(p)}`,
 				caminho: path.join(p, 'Lib', 'site-packages', pacote),

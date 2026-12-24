@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CONFIG_PADRAO, type Config } from '../../compartilhado/tipos.ts';
+import { CONFIG_PADRAO, DESTAQUES, TAMANHOS, type Config } from '../../compartilhado/tipos.ts';
 import { api } from '../api.ts';
 import { Cabecalho, Campo } from '../componentes.tsx';
 import { useLoja } from '../loja.tsx';
@@ -45,7 +45,8 @@ export function Configuracoes() {
 	const c = estado.config;
 	useEffect(() => void (dados.discos ?? analisar('discos')), []);
 	const mudar = (m: Partial<Config>) => void salvarConfig(m);
-	const padrao = JSON.stringify(c) === JSON.stringify(CONFIG_PADRAO);
+	// O modo e as boas-vindas são escolhas da pessoa, e não ajustes.
+	const padrao = JSON.stringify(c) === JSON.stringify({ ...CONFIG_PADRAO, modo: c.modo, comecou: c.comecou });
 	const letras = dados.discos?.map((d) => d.letra) ?? [];
 	const alternarDisco = (letra: string) => {
 		const atuais = c.discos.length ? c.discos : letras;
@@ -63,11 +64,44 @@ export function Configuracoes() {
 			</Cabecalho>
 			<section className="campos">
 				<h2>Aparência</h2>
+				<Campo nome="Modo" texto="O simples mostra só as abas do dia a dia. As outras continuam na busca, com Ctrl K.">
+					<select value={c.modo} onChange={(e) => mudar({ modo: e.target.value as Config['modo'] })}>
+						<option value="simples">Simples</option>
+						<option value="completo">Completo</option>
+					</select>
+				</Campo>
+
 				<Campo nome="Tema" texto="Cores do app.">
 					<select value={c.tema} onChange={(e) => mudar({ tema: e.target.value as Config['tema'] })}>
 						<option value="escuro">Escuro</option>
 						<option value="claro">Claro</option>
 						<option value="sistema">Igual ao Windows</option>
+						<option value="contraste">Alto contraste</option>
+					</select>
+				</Campo>
+
+				<fieldset className="campo">
+					<legend className="so-leitor">Cor de destaque</legend>
+					<span>
+						<strong>Cor de destaque</strong>
+						<p>Botões, ícones e o que está escolhido.</p>
+					</span>
+					<span className="cores">
+						{DESTAQUES.map((d) => (
+							<label key={d} data-destaque={d} title={d}>
+								<input type="radio" name="destaque" aria-label={d} checked={c.destaque === d} onChange={() => mudar({ destaque: d })} />
+							</label>
+						))}
+					</span>
+				</fieldset>
+
+				<Campo nome="Tamanho do texto" texto="Aumenta tudo no app. Também dá com Ctrl e as teclas + e -, e Ctrl 0 volta ao normal.">
+					<select value={c.tamanho} onChange={(e) => mudar({ tamanho: Number(e.target.value) })}>
+						{TAMANHOS.map((t) => (
+							<option key={t} value={t}>
+								{t}%
+							</option>
+						))}
 					</select>
 				</Campo>
 
@@ -146,6 +180,13 @@ export function Configuracoes() {
 				</Campo>
 				<Campo nome="Excluir backups vencidos sozinho" texto="Desligado, o app avisa quando um vence e você decide na aba Backups.">
 					<input type="checkbox" checked={c.apagarVencidos} onChange={(e) => mudar({ apagarVencidos: e.target.checked })} />
+				</Campo>
+
+				<Campo
+					nome="Criar ponto de restauração do Windows"
+					texto="Antes de mexer no registro ou em um ajuste do sistema, além do backup do app. Leva até 1 minuto, só uma vez por dia, e precisa do app aberto como administrador."
+				>
+					<input type="checkbox" checked={c.pontoRestauracao} onChange={(e) => mudar({ pontoRestauracao: e.target.checked })} />
 				</Campo>
 
 				<h2>Proteção</h2>

@@ -29,6 +29,10 @@ Gravar-Saida $Saida ([pscustomobject]@{
         if ($c) { $c.GetValueNames() | Where-Object { $c.GetValue($_) -match 'RUNASADMIN' } } })
     servicos = @(Get-CimInstance Win32_Service | ForEach-Object { $c = Obter-Caminho $_.PathName
         if ($c -match '\\(AppData|Temp)\\') { "$($_.DisplayName) ($c)" } })
+    autoplayDesligado = (Valor 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers' 'DisableAutoplay')
+    autorunPolitica = @((Valor 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoDriveTypeAutoRun'), (Valor 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoDriveTypeAutoRun') | Where-Object { $null -ne $_ })[0]
+    suporte = [pscustomobject]@{ compilacao = [int](Valor $nt 'CurrentBuildNumber'); versao = [string](Valor $nt 'DisplayVersion'); edicao = [string](Valor $nt 'EditionID')
+        esu = (Valor 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows\ConsumerESU' 'ESUEligibility') }
     portas = @(Get-NetTCPConnection -State Listen | Where-Object { $_.LocalAddress -in '0.0.0.0', '::' -and $_.LocalPort -lt 49152 } | Sort-Object LocalPort -Unique |
         ForEach-Object { [pscustomobject]@{ porta = $_.LocalPort; programa = [string](Get-Process -Id $_.OwningProcess).ProcessName } })
 })

@@ -1,11 +1,11 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CofreAntigo, EstadoCofre, OpcoesSenha, Senha, SenhaNova } from '../compartilhado/tipos.ts';
+import type { CodigoRecuperacao, CofreAntigo, EstadoCofre, OpcoesSenha, Senha, SenhaNova } from '../compartilhado/tipos.ts';
 import { pastas } from './caminhos.ts';
 import { gravarInteiro, lerAte } from './guardar.ts';
 import { chaveDaConta, chaveSemSenha, type ContaImportada } from './importar-senhas.ts';
-import { Esperado } from './log.ts';
+import { Esperado, registrarErro } from './log.ts';
 
 // As senhas ficam cifradas com AES-256-GCM por uma chave aleatória. Essa chave também fica cifrada, por outra
 // que o scrypt calcula a partir da senha mestra. Trocar a senha mestra troca só o segundo cadeado.
@@ -27,6 +27,7 @@ interface Item extends Omit<Required<SenhaNova>, 'senha'> {
 	senha: string;
 	mudadaEm: number;
 	vazada?: number | null;
+	codigos?: CodigoRecuperacao[];
 }
 
 /** 128 MB de memória por tentativa: não pesa para quem sabe a senha e atrapalha muito quem tenta adivinhar. */
@@ -98,6 +99,30 @@ export function ehFraca(senha: string): boolean {
 	return senha.length < 10 || diferentes < 6 || (tipos < 3 && senha.length < 16) || /^(.)\1+$|1234|qwert|senha|password|abcd/i.test(senha);
 }
 
+/**
+ * Cada site mostra de um jeito: um por linha, dois por linha, com número ou traço na frente. "1234 5678" é um código só.
+ * Os que já estavam riscados continuam riscados.
+ */
+export function lerCodigos(bruto: string, antes: CodigoRecuperacao[] = []): CodigoRecuperacao[] {
+	const usados = new Set(antes.filter((c) => c.usado).map((c) => c.codigo));
+	const codigos = bruto
+		.slice(0, 20_000)
+		.split(/[\r\n,;\t]| {2,}/)
+		.map((l) =>
+			l
+				.replace(/^\s*(\d{1,2}[.)]\s+|[-*•☐□]\s+)?/, '')
+				.trim()
+				.slice(0, 100),
+		)
+		.filter((l) => l.length >= 4);
+	return [...new Set(codigos)].slice(0, 50).map((codigo) => ({ codigo, usado: usados.has(codigo) }));
+}
+const codigosDe = (i: { codigos?: unknown } | null | undefined): CodigoRecuperacao[] =>
+	(Array.isArray(i?.codigos) ? i.codigos : []).slice(0, 50).flatMap((c: unknown) => {
+		const x = c as Partial<CodigoRecuperacao> | null;
+		return typeof x?.codigo === 'string' && x.codigo ? [{ codigo: x.codigo.slice(0, 100), usado: x.usado === true }] : [];
+	});
+
 const DIA = 86_400_000;
 /** Quanto tempo o cofre esquecido espera a pessoa lembrar a senha. */
 export const GUARDAR_ANTIGO = 30 * DIA;
@@ -132,6 +157,8 @@ export function criarCofre(
 	forca = FORCA,
 	/** Chamado sempre que tranca, por botão ou por falta de uso. */
 	aoTrancar: () => void = () => {},
+	/** Chamado depois de cada mudança no arquivo. */
+	aoGravar: () => void = () => {},
 ) {
 	const arquivo = () => path.join(pastas.dados, 'senhas.cofre');
 	let aberto: { chave: Buffer; itens: Item[] } | null = null;
@@ -141,8 +168,28 @@ export function criarCofre(
 	let esperarAte = 0;
 	let tentando = false;
 
-	const existe = () => fs.existsSync(arquivo());
-	const ler = () => conferirArquivo(JSON.parse(fs.readFileSync(arquivo(), 'utf8')));
+	/** Se só a versão anterior sobrou, alguém apagou a principal. Ainda dá para abrir. */
+	const existe = () => fs.existsSync(arquivo()) || fs.existsSync(`${arquivo()}.anterior`);
+	const lerDe = (onde: string) => conferirArquivo(JSON.parse(fs.readFileSync(onde, 'utf8')));
+	/** Um disco com defeito pode estragar o arquivo. A versão de antes da última mudança fica ao lado, também cifrada. */
+	function ler(): Arquivo {
+		try {
+			return lerDe(arquivo());
+		} catch (erro) {
+			let anterior: Arquivo;
+			try {
+				anterior = lerDe(`${arquivo()}.anterior`);
+			} catch {
+				throw new Error('O arquivo das senhas está estragado. Volte uma cópia ou use "Esqueci a senha" para começar de novo.', {
+					cause: erro,
+				});
+			}
+			registrarErro('ler senhas, usando a versão anterior', erro);
+			if (fs.existsSync(arquivo())) fs.copyFileSync(arquivo(), `${arquivo()}.estragado`);
+			gravarInteiro(arquivo(), JSON.stringify(anterior));
+			return anterior;
+		}
+	}
 
 	function trancar() {
 		if (!aberto) return;
@@ -162,8 +209,12 @@ export function criarCofre(
 	}
 
 	function gravar(a: Arquivo) {
-		if (existe()) fs.copyFileSync(arquivo(), `${arquivo()}.anterior`);
+		if (fs.existsSync(arquivo())) {
+			fs.rmSync(`${arquivo()}.anterior`, { force: true });
+			fs.copyFileSync(arquivo(), `${arquivo()}.anterior`, fs.constants.COPYFILE_EXCL);
+		}
 		gravarInteiro(arquivo(), JSON.stringify(a));
+		aoGravar();
 	}
 	const cifrarItens = (chave: Buffer, itens: Item[]) => fechar(chave, Buffer.from(JSON.stringify(itens)), 'itens');
 	function guardarItens(itens: Item[], renovar = true) {
@@ -177,12 +228,12 @@ export function criarCofre(
 	}
 
 	/** Guarda só o que ainda não está aqui. Nada do que já existe sai ou muda de senha, e repetir não duplica. */
-	function importar(contas: (ContaImportada & { mudadaEm?: number })[]) {
+	function importar(contas: (ContaImportada & { mudadaEm?: number; codigos?: CodigoRecuperacao[] })[]) {
 		const { itens } = exigir();
 		const porChave = new Map(itens.map((i) => [chaveDaConta(i), i]));
 		const conhecidas = new Set(itens.map(chaveSemSenha));
 		const novas: Item[] = [];
-		const comNotas = new Map<string, string>();
+		const aMais = new Map<string, Partial<Item>>();
 		let iguais = 0;
 		let comOutraSenha = 0;
 		for (const { mudadaEm, ...c } of contas) {
@@ -190,8 +241,14 @@ export function criarCofre(
 			const igual = porChave.get(k);
 			if (igual) {
 				iguais++;
-				// A anotação é a única coisa que uma conta igual pode ter a mais.
-				if (!igual.notas && c.notas && itens.includes(igual)) comNotas.set(igual.id, c.notas);
+				// Uma conta igual só pode ter a mais a anotação e os códigos de recuperação.
+				if (itens.includes(igual)) {
+					const mais = {
+						...(!igual.notas && c.notas ? { notas: c.notas } : {}),
+						...(!codigosDe(igual).length && c.codigos?.length ? { codigos: c.codigos } : {}),
+					};
+					if (Object.keys(mais).length) aMais.set(igual.id, mais);
+				}
 				continue;
 			}
 			if (conhecidas.has(chaveSemSenha(c))) comOutraSenha++;
@@ -199,8 +256,7 @@ export function criarCofre(
 			porChave.set(k, nova);
 			novas.push(nova);
 		}
-		if (novas.length || comNotas.size)
-			guardarItens([...itens.map((i) => (comNotas.has(i.id) ? { ...i, notas: comNotas.get(i.id)! } : i)), ...novas]);
+		if (novas.length || aMais.size) guardarItens([...itens.map((i) => ({ ...i, ...aMais.get(i.id) })), ...novas]);
 		return { iguais, importadas: novas.length, comOutraSenha };
 	}
 
@@ -264,10 +320,18 @@ export function criarCofre(
 		return path.join(pastaAntigos(), `${id}.cofre`);
 	}
 
+	/** Um arquivo estragado não pode esconder a tela que deixa começar de novo. */
+	const foiGerada = () => {
+		try {
+			return ler().gerada;
+		} catch {
+			return false;
+		}
+	};
 	const estado = (): EstadoCofre => ({
 		novo: !existe(),
 		aberto: estaAberto(),
-		gerada: existe() && ler().gerada,
+		gerada: existe() && foiGerada(),
 		espera: Math.max(0, Math.ceil((esperarAte - agora()) / 1000)),
 		antigos: antigos(),
 	});
@@ -278,6 +342,7 @@ export function criarCofre(
 	};
 
 	return {
+		arquivo,
 		estado,
 		trancar,
 		/** Para as partes perigosas do app, que usam a mesma senha. */
@@ -318,12 +383,19 @@ export function criarCofre(
 		/** Sem a senha mestra não há como abrir o cofre. Tira ele do caminho para a pessoa começar outro, vazio. */
 		esquecer(guardar: boolean) {
 			if (!existe()) throw new Esperado('Ainda não há senha mestra neste PC');
+			// Traz de volta a principal, se só a anterior sobrou. Estragadas as duas, não há o que guardar.
+			if (!fs.existsSync(arquivo()))
+				try {
+					ler();
+				} catch (erro) {
+					registrarErro('trazer o cofre de volta', erro);
+				}
 			trancar();
-			if (guardar) {
+			if (guardar && fs.existsSync(arquivo())) {
 				fs.mkdirSync(pastaAntigos(), { recursive: true });
 				fs.renameSync(arquivo(), path.join(pastaAntigos(), `${agora()}.cofre`));
-			} else fs.rmSync(arquivo());
-			fs.rmSync(`${arquivo()}.anterior`, { force: true });
+			} else fs.rmSync(arquivo(), { force: true });
+			for (const n of ['anterior', 'estragado']) fs.rmSync(`${arquivo()}.${n}`, { force: true });
 			codigo = null;
 			return estado();
 		},
@@ -334,9 +406,14 @@ export function criarCofre(
 		arquivoAntigo,
 		listar(renovar = true): Senha[] {
 			const { itens } = exigir(renovar);
+			const contar = (id: string) => {
+				const c = codigosDe(itens.find((x) => x.id === id));
+				return { total: c.length, livres: c.filter((x) => !x.usado).length };
+			};
 			return itens
-				.map(({ senha, vazada, ...i }) => ({
+				.map(({ senha, vazada, codigos: _, ...i }) => ({
 					...i,
+					codigos: contar(i.id),
 					vazada: vazada ?? null,
 					fraca: ehFraca(senha),
 					repetida: itens.filter((x) => x.senha === senha).length - 1,
@@ -360,8 +437,21 @@ export function criarCofre(
 				senha,
 				mudadaEm: antes && antes.senha === senha ? antes.mudadaEm : agora(),
 				vazada: antes && antes.senha === senha ? (antes.vazada ?? null) : null,
+				...(antes?.codigos ? { codigos: antes.codigos } : {}),
 			};
 			guardarItens(antes ? itens.map((x) => (x.id === item.id ? item : x)) : [...itens, item]);
+		},
+		codigos: (id: string) => codigosDe(achar(id)),
+		salvarCodigos(id: string, bruto: string) {
+			const codigos = lerCodigos(texto(bruto, 20_000), codigosDe(achar(id)));
+			guardarItens(exigir().itens.map((x) => (x.id === id ? { ...x, codigos } : x)));
+		},
+		riscarCodigo(id: string, posicao: number, usado: boolean) {
+			const codigos = codigosDe(achar(id));
+			if (!codigos[posicao]) throw new Esperado('Esse código não está mais aqui');
+			codigos[posicao] = { ...codigos[posicao], usado };
+			guardarItens(exigir().itens.map((x) => (x.id === id ? { ...x, codigos } : x)));
+			return codigos;
 		},
 		excluir(id: string) {
 			achar(id);
@@ -416,6 +506,7 @@ export function criarCofre(
 					senha: texto(i?.senha, 1000),
 					notas: texto(i?.notas, 5000),
 					mudadaEm: Number.isFinite(i?.mudadaEm) ? i.mudadaEm : agora(),
+					codigos: codigosDe(i),
 				};
 				return c.nome && c.senha ? [c] : [];
 			});

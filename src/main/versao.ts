@@ -1,5 +1,6 @@
 import type { VersaoNova } from '../compartilhado/tipos.ts';
 import { guardado, objeto } from './guardar.ts';
+import { lerJsonDe } from './resposta.ts';
 
 // Pergunta ao GitHub se saiu versão nova. O app só avisa e abre a página: nunca baixa nem instala sozinho,
 // para uma conta invadida no GitHub não virar um programa rodando no PC de todo mundo.
@@ -59,11 +60,15 @@ export function criarProcuraDeVersao(f: {
 			headers: { accept: 'application/vnd.github+json', 'user-agent': 'pc-cleaner' },
 			signal: AbortSignal.timeout(15_000),
 			redirect: 'error',
+		}).catch((erro: unknown) => {
+			// Ao ligar o PC, o Wi-Fi ainda pode não ter conectado. Tenta de novo na próxima volta, e não em 12 horas.
+			quando = 0;
+			throw erro;
 		});
 		// 404: o repositório ainda é privado ou não tem nenhuma versão publicada.
 		if (r.status === 404) return (nova = null);
 		if (!r.ok) throw new Error(`O GitHub respondeu ${r.status}`);
-		nova = escolherVersao(await r.json(), f.atual);
+		nova = escolherVersao(await lerJsonDe(r), f.atual);
 		if (nova && avisada.ler() !== nova.versao) {
 			avisada.gravar(nova.versao);
 			f.aoAchar(nova);

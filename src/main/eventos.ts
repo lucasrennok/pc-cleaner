@@ -13,6 +13,8 @@ const arquivo = () => path.join(pastas.dados, 'eventos.jsonl');
 
 /** Para onde a notificação leva quando ela mesma não diz. */
 const DESTINO: Record<Evento['tipo'], AbaDestino | null> = {
+	usb: 'usb',
+	navegador: 'navegadores',
 	programa: 'programas',
 	inicializacao: 'inicializacao',
 	arquivo: 'ameacas',
@@ -27,6 +29,7 @@ const DESTINO: Record<Evento['tipo'], AbaDestino | null> = {
 	vazamento: 'senhas',
 	backup: 'backups',
 	integridade: 'integridade',
+	disco: 'hardware',
 };
 
 let memoria: { arquivo: string; lista: Evento[] } | null = null;

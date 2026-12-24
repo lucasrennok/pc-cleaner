@@ -32,6 +32,16 @@ export function proximaVersao(atual, commits) {
 	return `${maior}.${menor}.${correcao + 1}`;
 }
 
+/** O número do package.json vale se estiver à frente do publicado. Esquecido para trás, quem decide são os commits. */
+export function escolherVersao(publicada, commits, doPacote) {
+	const calculada = proximaVersao(publicada, commits);
+	if (!calculada) return null;
+	const numeros = (v) => v.split('.').map(Number);
+	const [a, b] = [numeros(doPacote), numeros(publicada)];
+	const i = a.findIndex((n, k) => n !== b[k]);
+	return /^\d+\.\d+\.\d+$/.test(doPacote) && i >= 0 && a[i] > b[i] ? doPacote : calculada;
+}
+
 export function montarNotas(commits) {
 	const limpar = (t) => t.replace(/@(?=\w)/g, '').replace(/[<>]/g, '');
 	const grupos = Object.keys(TITULOS).map((g) => [g, commits.filter((c) => c && (g === 'quebra' ? c.quebra : !c.quebra && c.tipo === g))]);
@@ -49,7 +59,8 @@ function principal(arquivo) {
 		.split('\x1e')
 		.map((t) => lerCommit(t.trim()));
 	// A primeira versão é a do package.json.
-	const versao = ultima ? proximaVersao(ultima.slice(1), commits) : JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+	const doPacote = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+	const versao = ultima ? escolherVersao(ultima.slice(1), commits, doPacote) : doPacote;
 	if (!versao) return console.log('Nenhuma mudança no app desde a última versão: nada para publicar.');
 	const notas = `${montarNotas(commits)}\n\nO instalador é gerado à parte. Se ele não estiver na lista abaixo, ainda não foi publicado.\n`;
 	if (arquivo) fs.writeFileSync(arquivo, notas);
