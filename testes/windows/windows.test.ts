@@ -139,7 +139,9 @@ test('firewall: bloqueia um endereço, blinda e desfaz tudo', opcoes, async () =
 test('nome com * ou [ ] só mexe no item certo', opcoes, async () => {
 	const ps = async (c: string) => (await rodar(powershell(), ['-NoProfile', '-NonInteractive', '-Command', c])).saida.trim();
 	const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
-	await ps(`foreach ($n in 'PCT*', 'PCT [a]', 'PCT a') { New-ItemProperty -LiteralPath '${RUN}' -Name $n -Value 'x' | Out-Null }
+	// Uma conta recém-criada, como a do GitHub, ainda não tem esta chave.
+	await ps(`if (-not (Test-Path -LiteralPath '${RUN}')) { New-Item -Path '${RUN}' -Force | Out-Null }
+		foreach ($n in 'PCT*', 'PCT [a]', 'PCT a') { New-ItemProperty -LiteralPath '${RUN}' -Name $n -Value 'x' | Out-Null }
 		foreach ($n in 'PCCleaner-t [a]', 'PCCleaner-t a') { New-NetFirewallRule -Name $n -DisplayName 'teste' -Direction Inbound -Action Block | Out-Null }`);
 	const itens = ['PCT*', 'PCT [a]'].map((nome) => ({ tipo: 'inicializacao', chave: RUN, nome, forcar: true }));
 	const r = await script<{ ok: boolean; erro: string | null }[]>('registro-aplicar', { acao: 'remover', itens });
