@@ -182,3 +182,40 @@ test('uma verificação que falha não derruba as outras', async () => {
 	await v.rodada();
 	assert.equal(eventos.length, 1);
 });
+
+test('programa: atualizar não faz um antigo virar novo, e a data aparece no aviso', async () => {
+	const detalhes: string[] = [];
+	const v = montar({
+		anotar: (e) => {
+			eventos.push(e.titulo);
+			detalhes.push(`${e.gravidade}: ${e.detalhe}`);
+		},
+	});
+	const depois = async (r: Partial<Retrato>) => {
+		retrato = { ...retrato, ...r };
+		passar(21);
+		await v.rodada();
+	};
+	await v.rodada();
+	const antes = retrato.programas;
+	await depois({ programas: [...antes, 'Rocket League®'] });
+	assert.deepEqual(eventos, ['Programa novo: Rocket League®']);
+	// Some no meio de uma atualização e volta.
+	await depois({ programas: antes });
+	await depois({ programas: [...antes, 'Rocket League®'] });
+	assert.equal(eventos.length, 1);
+	const d = new Date();
+	const hoje = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+	await depois({
+		programas: [...retrato.programas, 'De 2024', 'De hoje', 'Data torta'],
+		datas: [
+			{ nome: 'De 2024', data: '20240105' },
+			{ nome: 'De hoje', data: hoje },
+			{ nome: 'Data torta', data: '05/01/24' },
+		],
+	});
+	assert.deepEqual(eventos.slice(1), ['Programa voltou à lista: De 2024', 'Programa novo: De hoje', 'Programa novo: Data torta']);
+	assert.match(detalhes[1]!, /^info: .*05\/01\/2024/);
+	assert.match(detalhes[2]!, /^atencao: Instalado ou atualizado em/);
+	assert.match(detalhes[3]!, /^atencao: Pode ter vindo/);
+});

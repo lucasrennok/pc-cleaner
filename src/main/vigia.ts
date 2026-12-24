@@ -30,6 +30,8 @@ export interface Retrato {
 	inicializacao: string[];
 	servicos: string[];
 	tarefas: string[];
+	/** Quando cada programa foi instalado, para os que dizem. No formato 20261223. */
+	datas?: { nome: string; data: string }[];
 	/** Firewall, antivírus, DNS fixo, arquivo hosts, proxy e administradores. */
 	defesas?: string[];
 	/** Programas que aceitam conexões de fora. */
@@ -135,12 +137,12 @@ const NOMES: Record<ListaDeInstalados, [Evento['tipo'], string]> = {
 };
 
 /** O que apareceu em relação ao retrato anterior. Atualizar a versão no nome não conta como programa novo. */
+const base = (n: string) =>
+	n
+		.toLowerCase()
+		.replace(/\d+([._]\d+)*/g, '#')
+		.replace(/\{[^}]*\}/g, '');
 export function novidades(antes: Retrato, agora: Retrato): { chave: ListaDeInstalados; nome: string }[] {
-	const base = (n: string) =>
-		n
-			.toLowerCase()
-			.replace(/\d+([._]\d+)*/g, '#')
-			.replace(/\{[^}]*\}/g, '');
 	return (Object.keys(NOMES) as ListaDeInstalados[]).flatMap((chave) => {
 		const conhecidos = new Set(antes[chave].map(base));
 		return [...new Set(agora[chave])].filter((n) => !conhecidos.has(base(n)) && !/pc cleaner/i.test(n)).map((nome) => ({ chave, nome }));
@@ -175,6 +177,16 @@ export function mudancasNasDefesas(antes: Retrato, agora: Retrato): { titulo: st
 			})),
 	];
 }
+
+/** Uma atualização tira o programa da lista por um instante e põe de volta. Lembrar dele evita chamar o antigo de novo. */
+const LEMBRAR = 60 * 24 * HORA;
+const jaVistos = guardado('programas-vistos.json', (b) =>
+	Object.fromEntries(Object.entries(objeto(b)).filter((x): x is [string, number] => typeof x[1] === 'number')),
+);
+const dia = (data: string | undefined) => {
+	const m = /^(20\d\d)(\d\d)(\d\d)$/.exec(data ?? '');
+	return m ? { quando: new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime(), texto: `${m[3]}/${m[2]}/${m[1]}` } : null;
+};
 
 /** Quando cada verificação rodou. Fica no disco, senão as semanais e diárias rodariam toda vez que o app abre. */
 const agenda = guardado('vigia.json', (b) => {
@@ -218,31 +230,50 @@ export function criarVigia(f: Ferramentas) {
 		const novo = await f.retrato();
 		const arquivo = path.join(pastas.dados, parte === 'instalados' ? 'retrato.json' : 'retrato-defesas.json');
 		let antes: Retrato | null = null;
+		let tirado = 0;
 		try {
-			antes = JSON.parse(fs.readFileSync(arquivo, 'utf8')) as Retrato;
+			// A data e o conteúdo saem do mesmo arquivo aberto.
+			const d = fs.openSync(arquivo, 'r');
+			try {
+				tirado = fs.fstatSync(d).mtimeMs;
+				antes = JSON.parse(fs.readFileSync(d, 'utf8')) as Retrato;
+			} finally {
+				fs.closeSync(d);
+			}
 		} catch {
 			// Primeira vez: só guarda, sem avisar de tudo o que já estava aqui.
 		}
 		gravarInteiro(arquivo, JSON.stringify(novo));
-		return antes && { antes, novo };
+		return { antes, novo, tirado };
 	}
 
 	const tarefas: Record<Exclude<TarefaVigia, 'arquivos'>, () => Promise<void>> = {
 		async programas() {
-			const par = await lerRetrato('instalados');
-			for (const n of par ? novidades(par.antes, par.novo) : [])
+			const { antes, novo, tirado } = await lerRetrato('instalados');
+			const vistos = new Map(Object.entries(jaVistos.ler()).filter(([, t]) => agora() - t < LEMBRAR));
+			const novos = antes ? novidades(antes, novo).filter((n) => !vistos.has(`${n.chave}:${base(n.nome)}`)) : [];
+			for (const chave of Object.keys(NOMES) as ListaDeInstalados[])
+				for (const n of [...(antes?.[chave] ?? []), ...novo[chave]]) vistos.set(`${chave}:${base(n)}`, agora());
+			jaVistos.gravar(Object.fromEntries(vistos));
+			for (const n of novos) {
+				const d = n.chave === 'programas' ? dia(novo.datas?.find((x) => x.nome === n.nome)?.data) : null;
+				// O próprio programa diz a data, então isto baixa o tom, mas não esconde.
+				const antigo = d !== null && d.quando + 24 * HORA < tirado;
 				contar({
 					tipo: NOMES[n.chave][0],
-					gravidade: 'atencao',
+					gravidade: antigo ? 'info' : 'atencao',
 					alvo: n.nome,
-					titulo: `${NOMES[n.chave][1]}: ${n.nome}`,
-					detalhe: 'Se não foi você que instalou, confira na aba Ameaças.',
+					titulo: `${antigo ? 'Programa voltou à lista' : NOMES[n.chave][1]}: ${n.nome}`,
+					detalhe: antigo
+						? `Diz que foi instalado em ${d.texto}. Costuma ser uma atualização ou um conserto.`
+						: `${d ? `Instalado ou atualizado em ${d.texto}. ` : 'Pode ter vindo com outro programa ou com uma atualização. '}Se não foi você, confira na aba Ameaças.`,
 				});
+			}
 		},
 
 		async defesas() {
-			const par = await lerRetrato('defesas');
-			for (const m of par ? mudancasNasDefesas(par.antes, par.novo) : []) contar({ tipo: 'defesa', ...m });
+			const { antes, novo } = await lerRetrato('defesas');
+			for (const m of antes ? mudancasNasDefesas(antes, novo) : []) contar({ tipo: 'defesa', ...m });
 			for (const i of (await f.intrusos?.()) ?? []) {
 				if (intrusosAvisados.has(i.caminho)) continue;
 				intrusosAvisados.add(i.caminho);
