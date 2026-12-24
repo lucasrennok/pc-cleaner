@@ -84,12 +84,14 @@ function Remover($i) {
 # O primeiro byte diz se vale (2 ligado, 3 desligado), e os ultimos oito, quando foi desligado.
 function Alternar($i) {
     if ($chavesAprovadas.Values -notcontains $i.chave) { throw 'Chave invalida' }
-    if (-not (Test-Path -LiteralPath $i.chave)) { New-Item -Path $i.chave -Force -ErrorAction Stop | Out-Null }
+    Garantir-Chave $i.chave
     $v = New-Object byte[] 12
     if ($i.ativar) { $v[0] = 2 } else { $v[0] = 3; [BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTime()).CopyTo($v, 4) }
     New-ItemProperty -LiteralPath $i.chave -Name $i.nome -Value $v -PropertyType Binary -Force -ErrorAction Stop | Out-Null
 }
 
+# A chave pode ter sumido desde o backup. So cria se faltar, porque New-Item -Force apaga o que ja houver nela.
+function Garantir-Chave($chave) { if (-not (Test-Path -LiteralPath $chave)) { New-Item -Path $chave -Force -ErrorAction Stop | Out-Null } }
 function Devolver($d) {
     switch ($d.tipo) {
         'chave' {
@@ -102,11 +104,13 @@ function Devolver($d) {
         }
         'valor' {
             if ($chavesRun -notcontains $d.chave) { throw 'Chave invalida' }
+            Garantir-Chave $d.chave
             if ((Get-Item $d.chave).GetValueNames() -contains $d.nome) { throw 'Ja existe um item com este nome' }
             New-ItemProperty -LiteralPath $d.chave -Name $d.nome -Value $d.valor -PropertyType $d.formato -ErrorAction Stop | Out-Null
         }
         'aprovacao' {
             if ($chavesAprovadas.Values -notcontains $d.chave) { throw 'Chave invalida' }
+            Garantir-Chave $d.chave
             Set-ItemProperty -LiteralPath $d.chave -Name $d.nome -Value ([Convert]::FromBase64String($d.valor)) -Type Binary -ErrorAction Stop
         }
         'path' {

@@ -848,3 +848,25 @@ test('USB: trava e destrava só disco do USB, e nunca o do Windows', pular, () =
 		assert.deepEqual(x.w.feitos, [], disco);
 	}
 });
+
+test('devolver: recria a chave que sumiu, sem apagar a que ainda existe', pular, () => {
+	const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+	const APROVADOS = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+	const pedido = {
+		acao: 'devolver',
+		itens: [
+			{ tipo: 'valor', chave: RUN, nome: 'Jogo [beta]', formato: 'String', valor: 'C:\\y.exe' },
+			{ tipo: 'aprovacao', chave: APROVADOS, nome: 'Jogo [beta]', valor: 'AwAAAA==' },
+		],
+	};
+	const sumiu = rodar<Resposta>('registro-aplicar', pedido, { registro: {} });
+	assert.deepEqual(
+		[sumiu.r.map((x) => x.ok), sumiu.w.registro[RUN]],
+		[[true, true], { 'Jogo [beta]': 'C:\\y.exe' }],
+		JSON.stringify(sumiu.r),
+	);
+	assert.ok(sumiu.w.registro[APROVADOS]!['Jogo [beta]']);
+	const existe = rodar<Resposta>('registro-aplicar', pedido, { registro: { [RUN]: { Steam: 'x' }, [APROVADOS]: { Steam: 'x' } } });
+	assert.deepEqual(Object.keys(existe.w.registro[RUN]!).sort(), ['Jogo [beta]', 'Steam']);
+	assert.deepEqual(Object.keys(existe.w.registro[APROVADOS]!).sort(), ['Jogo [beta]', 'Steam']);
+});
