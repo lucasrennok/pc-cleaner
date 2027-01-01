@@ -2,7 +2,7 @@
 #   testes   roda tudo contra um Windows de mentira
 #   demo     abre o app com dados inventados, visto pelo navegador
 #   analise  roda os analisadores de segurança
-FROM node:24-bookworm-slim AS base
+FROM node:26-bookworm-slim AS base
 ENV CI=1 HUSKY=0 ELECTRON_CACHE=/app/.cache/electron
 WORKDIR /app
 RUN chown node:node /app
